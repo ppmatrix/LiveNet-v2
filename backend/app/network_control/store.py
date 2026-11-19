@@ -31,6 +31,7 @@ class PostgresStore:
         'T2': 'SELECT network_control.start_operation(:op,:instance)',
         'T3': 'SELECT monitoring.complete_run(:run,:op,:instance,:result,:code,:completed,:duration)',
         'close': 'SELECT network_control.close_operation(:op,:instance,:proof)',
+        'retire': 'SELECT network_control.retire_instance(:instance)',
         'uncertain': 'SELECT network_control.mark_uncertain(:op,:instance)',
         'C1': 'SELECT network_control.begin_identifier_close(:identifier,:actor,:version,:intent)',
         'C2': 'SELECT network_control.finish_identifier_close(:identifier,:actor,:version,:intent)',
@@ -81,6 +82,21 @@ class PostgresStore:
                 # uncertain. The caller must not infer a new right from SELECT.
                 raise CommitUncertain(phase, backend_pid) from exc
             return result
+
+    def scheduler_snapshot(self, instance):
+        with self._transaction(readonly=True) as c:
+            return c.execute(text('SELECT monitoring.scheduler_snapshot(:instance)'),
+                             dict(instance=instance)).scalar_one()
+
+    def retired(self, instance):
+        with self._transaction(readonly=True) as c:
+            return c.execute(text('SELECT network_control.confirm_retired(:instance)'),
+                             dict(instance=instance)).scalar_one()
+
+    def instance(self, instance):
+        with self._transaction(readonly=True) as c:
+            return c.execute(text('SELECT network_control.inspect_instance(:instance)'),
+                             dict(instance=instance)).scalar_one()
 
     def operation(self, op: UUID, instance: UUID):
         with self._transaction(readonly=True) as c:

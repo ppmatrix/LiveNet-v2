@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 import ipaddress
 import json
+import re
 
 from app.dedicated import _secret
 
@@ -21,6 +22,7 @@ class Policy:
     target_timeout: float = 1.0  # Existing config/API key; timeout per TCP connection.
     job_timeout: float = 60.0
     max_jobs: int = 2
+    network_namespace: str | None = None  # Explicit opt-in controller binding, never inferred.
 
     @classmethod
     def load(cls, path):
@@ -30,7 +32,8 @@ class Policy:
     @classmethod
     def from_mapping(cls, value):
         allowed={'networks','ports','max_targets','concurrency','target_timeout','job_timeout','max_jobs'}
-        if not isinstance(value,dict) or set(value)!=allowed:raise ValueError('Configuração Discovery inválida.')
+        if not isinstance(value,dict) or set(value)-{'network_namespace'}!=allowed:raise ValueError('Configuração Discovery inválida.')
+        if 'network_namespace' in value and (not isinstance(value['network_namespace'],str) or re.fullmatch(r'[a-z0-9][a-z0-9._:-]{0,254}',value['network_namespace']) is None):raise ValueError('Namespace Discovery inválido.')
         if not isinstance(value['networks'],list) or not 1<=len(value['networks'])<=32:raise ValueError('Indique redes internas explícitas.')
         networks=tuple(ipaddress.IPv4Network(n,strict=True) for n in value['networks'])
         if not all(any(n.subnet_of(private) for private in PRIVATE) for n in networks):raise ValueError('Só são permitidas redes RFC1918.')
@@ -45,8 +48,10 @@ class Policy:
         return cls(networks,tuple(ports),**{k:v for k,v in value.items() if k not in {'networks','ports'}})
 
     def snapshot(self):
-        return dict(networks=[str(n) for n in self.networks],ports=list(self.ports),max_targets=self.max_targets,
+        value = dict(networks=[str(n) for n in self.networks],ports=list(self.ports),max_targets=self.max_targets,
             concurrency=self.concurrency,target_timeout=self.target_timeout,job_timeout=self.job_timeout,max_jobs=self.max_jobs)
+        if self.network_namespace is not None:value['network_namespace']=self.network_namespace
+        return value
 
     def targets(self, value):
         if not isinstance(value,str) or len(value)>80:raise ValueError('Indique um CIDR IPv4 ou intervalo início-fim.')

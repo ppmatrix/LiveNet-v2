@@ -22,6 +22,7 @@ class Worker:
         self.thread = None
         self.leader_connection = None
         self.current_cancel = None
+        self.common_transport = False
 
     def guard(self):
         try:
@@ -76,6 +77,10 @@ class Worker:
             self.leader_connection=None
 
     def run_one(self):
+        # A namespace opts into common admission; never fall back to raw probes.
+        if self.policy.network_namespace is not None and not self.common_transport:
+            self.coordinator.block('network_control_required')
+            raise JournalError('network_control_required')
         cancel=Event();pool=None
         self.current_cancel=cancel
         try:

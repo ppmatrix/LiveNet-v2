@@ -226,10 +226,13 @@ class Controller:
     def guard(self):
         """Cooperative leadership/authorization heartbeat, no capacity release."""
         with self._lock:
-            entries = tuple(e for e in self._entries.values() if not e.resolved)
+            entries = tuple(e for e in self._entries.values() if not e.resolved
+                            and (e.permit is not None or e.consumed))
         try:
             for e in entries:
                 s = self.store.operation(e.op, self.instance)
+                if e.resolved:
+                    continue
                 if not s or not s['authoritative']:
                     raise Blocked('NETWORK_AUTHORITY_LOST')
         except BaseException:
@@ -273,6 +276,9 @@ class Controller:
                     e.physical_closed = e.socket.closed is True
                 if not e.physical_closed:
                     raise Blocked('NETWORK_PHYSICAL_CLOSURE_UNPROVEN')
+                if code == 'cancelled':
+                    self._release(e)
+                    return code
                 if e.run is not None:
                     e.completion = dict(run=e.run, op=e.op, instance=self.instance, result=uuid4(),
                                         code=code, completed=self.clock.utcnow(),

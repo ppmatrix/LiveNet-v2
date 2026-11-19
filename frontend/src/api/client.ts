@@ -32,6 +32,10 @@ export function errorMessage(error: unknown): string {
   if (error.code === 'conflict_changed') return 'As associações coincidentes mudaram. Reveja novamente antes de confirmar.';
   if (error.code === 'identifier_read_only') return 'Apenas associações manuais podem ser encerradas aqui.';
   if (error.code === 'temporal_conflict') return 'A ordem temporal não pôde ser confirmada. Consulte o administrador.';
+  if (error.code === 'check_must_be_disabled') return 'Desabilite o check antes de editar a configuração. A edição não habilita o check.';
+  if (error.code === 'identifier_closed') return 'A associação IPv4 está encerrada ou em encerramento. Selecione uma associação válida.';
+  if (error.code === 'idempotency_conflict') return 'A chave do pedido já corresponde a outra ação. Consulte o estado atual.';
+  if (error.code === 'target_not_allowed') return 'O alvo ou recurso não está autorizado para habilitação.';
   if (error.status === 429) return 'Demasiadas tentativas. Aguarde antes de tentar novamente.';
   if (error.code === 'network_error') return 'Não foi possível contactar o servidor. Verifique a ligação.';
   if (error.code === 'invalid_response') return 'O servidor devolveu uma resposta incompatível.';
@@ -57,6 +61,8 @@ interface RequestOptions {
   csrf?: string;
   signal?: AbortSignal;
   query?: URLSearchParams;
+  idempotencyKey?: string;
+  ifMatch?: string;
 }
 
 export async function request(path: string, options: RequestOptions = {}): Promise<unknown> {
@@ -67,6 +73,8 @@ export async function request(path: string, options: RequestOptions = {}): Promi
   if (method !== 'GET') {
     if (!options.csrf) throw new ApiError(403, 'invalid_csrf');
     headers['X-CSRF-Token'] = options.csrf;
+    if(options.idempotencyKey)headers['Idempotency-Key']=options.idempotencyKey;
+    if(options.ifMatch)headers['If-Match']=options.ifMatch;
   }
   if (options.body !== undefined) headers['Content-Type'] = 'application/json';
   let response: Response;

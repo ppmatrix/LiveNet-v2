@@ -14,8 +14,8 @@ TARGETS=dict(application='d003a01a7230',security='b12c01a7230')
 BASELINE=dict(application='d002a01a7230',security='b12b01a7230')
 WORKER='livenet_monitoring_worker'
 OWNERS=('livenet_monitoring_functions','livenet_network_functions')
-RUNTIME_FUNCTIONS={'_register_instance','create_check','edit_check','set_enabled','read_state','register_instance','reserve_operation','start_operation','close_operation','mark_uncertain','begin_identifier_close','finish_identifier_close','inspect_operation','inspect_identifier'}
-WORKER_FUNCTIONS={'_register_instance','register_instance','claim_occurrence','start_operation','complete_run','close_operation','mark_uncertain','read_state','inspect_operation'}
+RUNTIME_FUNCTIONS={'_register_instance','create_check','edit_check','set_enabled','read_state','register_instance','reserve_operation','start_operation','close_operation','mark_uncertain','begin_identifier_close','finish_identifier_close','inspect_operation','inspect_identifier','inspect_instance','http_command','check_view'}
+WORKER_FUNCTIONS={'_register_instance','register_instance','claim_occurrence','start_operation','complete_run','close_operation','mark_uncertain','read_state','inspect_operation','inspect_instance','scheduler_snapshot','storage_identity','retire_instance','confirm_retired'}
 ADMIN_FUNCTIONS={'recover_abandoned','inspect_recovery'}
 
 
@@ -105,12 +105,15 @@ def configure_storage_privileges(settings):
         c.exec_driver_sql('GRANT SELECT ON network_control.instances,network_control.control,network_control.identifier_barriers,network_control.operations TO '+mon)
         c.exec_driver_sql('GRANT UPDATE(status,closed_at,closure_proof) ON network_control.operations TO '+mon)
         c.exec_driver_sql('GRANT SELECT(id,administrative_state,archived_at) ON inventory.resources TO '+mon)
-        c.exec_driver_sql('GRANT SELECT(id,valid_until) ON inventory.resource_identifiers TO '+mon)
+        c.exec_driver_sql('GRANT SELECT(id,valid_from,valid_until) ON inventory.resource_identifiers TO '+mon)
         c.exec_driver_sql('GRANT SELECT ON monitoring.checks,monitoring.check_versions,monitoring.runs,monitoring.states TO '+net)
         c.exec_driver_sql('GRANT UPDATE(last_processed_sequence) ON monitoring.states TO '+net)
         c.exec_driver_sql('GRANT UPDATE(row_version) ON monitoring.checks TO '+net)
         c.exec_driver_sql('GRANT UPDATE(status,started_at,finished_at) ON monitoring.runs TO '+net)
         c.exec_driver_sql('GRANT SELECT ON network_control.control TO '+net)
+        c.exec_driver_sql('GRANT USAGE ON SCHEMA public TO '+net)
+        c.exec_driver_sql('GRANT SELECT ON public.alembic_version,public.alembic_security_version TO '+net)
+        c.exec_driver_sql('GRANT EXECUTE ON FUNCTION pg_catalog.pg_control_system() TO '+net)
         c.exec_driver_sql('GRANT SELECT(id,operation_id) ON monitoring.results TO '+net)
         for table,columns in (('instances','status'),('identifier_barriers','generation,status,intent_id,actor_id,closing_at,closed_at,event_id'),('operations','status,started_at,closed_at,closure_proof')):
             c.exec_driver_sql('GRANT SELECT,INSERT ON network_control.'+q(table)+' TO '+net)

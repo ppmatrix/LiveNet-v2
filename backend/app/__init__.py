@@ -39,6 +39,9 @@ def create_app(config_name=None, *, inventory_access=None, inventory_session_fac
     )
     app.register_blueprint(inventory_bp, url_prefix="/api/v1/inventory")
 
+    from .monitoring.api import bp as monitoring_bp
+    app.register_blueprint(monitoring_bp)
+
     from .discovery.routes import init_discovery
     init_discovery(app,discovery_policy,discovery_leader_factory,journal=discovery_journal)
 

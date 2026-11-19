@@ -95,9 +95,14 @@ def main(argv=None):
         if name in {'initial-user','install'}:
             command.add_argument('--login',required=True);command.add_argument('--password-file')
             command.add_argument('--resource-name')
+    monitor=commands.add_parser('monitor-serve',help='Independent opt-in Monitoring process; never starts with HTTPS')
+    monitor.add_argument('--config',required=True)
     args=parser.parse_args(argv)
     logging.getLogger('sqlalchemy.engine').setLevel(logging.WARNING)
     try:
+        if args.command=='monitor-serve':
+            from installation.monitoring import monitor_serve
+            return monitor_serve(args.config)
         if args.command=='init-config':result=init_config(args)
         else:
             settings=Settings.load(args.config)

@@ -8,6 +8,7 @@ import { ErrorNotice, Loading } from '../components/Feedback';
 import { formatDate, ResourceState } from '../components/ResourceState';
 import { useSession } from '../auth/SessionProvider';
 import { ResourceDiscoverySection } from '../components/ResourceDiscoverySection';
+import { ResourceAvailabilitySection } from '../components/ResourceAvailabilitySection';
 import { ResourceIdentifiersSection } from '../components/ResourceIdentifiersSection';
 import type { Resource } from '../api/contracts';
 
@@ -62,6 +63,8 @@ function ResourceDetailView({resourceId}:{resourceId:string}) {
       <ResourceDiscoverySection key={resource.id} resourceId={resource.id}/>
       <ResourceIdentifiersSection key={'identifiers-'+resource.id} resourceId={resource.id}
         archived={resource.administrative_state==='archived'||!!resource.archived_at} resourceRefreshing={refreshing} onChanged={retry}/>
+      <ResourceAvailabilitySection key={'availability-'+resource.id} resourceId={resource.id}
+        archived={resource.administrative_state==='archived'||!!resource.archived_at} resourceRefreshing={refreshing}/>
       <section className="surface detail-panel attributes-panel"><h2>Atributos</h2>
         {Object.keys(resource.attributes).length ? <pre>{JSON.stringify(resource.attributes, null, 2)}</pre>
           : <p className="muted">Sem atributos adicionais.</p>}</section>

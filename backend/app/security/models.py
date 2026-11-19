@@ -49,6 +49,9 @@ class LoginSession(Base):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+# Historical b12b metadata remains usable by the standard installer. The opt-in
+# b12c migration extends its physical role CHECK; authentication decodes those
+# roles explicitly. Monitoring installations must use migrations, not create_all.
 class GlobalRoleGrant(Base):
     __tablename__ = "global_role_grants"
     __table_args__ = (

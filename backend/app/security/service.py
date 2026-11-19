@@ -21,7 +21,8 @@ from app.security.models import GlobalRoleGrant, LocalUser, LoginSession, LoginT
 
 
 SCRYPT = "scrypt:32768:8:1"
-ROLES = frozenset({"inventory_reader", "inventory_editor"})
+from app.monitoring.roles import MONITORING_ROLES
+ROLES = frozenset({"inventory_reader", "inventory_editor", *MONITORING_ROLES})
 
 
 def hash_password(password):

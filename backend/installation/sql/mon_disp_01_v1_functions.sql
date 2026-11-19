@@ -233,6 +233,7 @@ BEGIN
   IF p_run IS NOT NULL OR p_identifier IS NOT NULL OR NOT EXISTS(SELECT FROM discovery.jobs WHERE id=p_job AND status='running' AND policy->>'network_namespace'=p_namespace) THEN RAISE EXCEPTION 'NETWORK_INVALID_DISCOVERY_JOB'; END IF;
  END IF;
  PERFORM pg_advisory_xact_lock(701030115);
+ PERFORM network_control._leader(p_instance);
  IF EXISTS(SELECT FROM network_control.operations WHERE namespace=p_namespace AND target_ipv4=p_ip AND port=p_port AND status IN ('reserved','in_flight','uncertain')) THEN RETURN NULL; END IF;
  SELECT n INTO slot FROM generate_series(1,10) n WHERE NOT EXISTS(SELECT FROM network_control.operations o WHERE o.slot_no=n AND o.status IN ('reserved','in_flight','uncertain')) ORDER BY n LIMIT 1;
  IF slot IS NULL THEN RETURN NULL; END IF;
@@ -290,6 +291,7 @@ BEGIN
  END IF;
  IF NOT COALESCE(network_control._allowed(o.namespace,o.target_ipv4,o.port),false) THEN RAISE EXCEPTION 'NETWORK_NOT_ALLOWED_OR_PAUSED';END IF;
  PERFORM pg_advisory_xact_lock(701030115);
+ PERFORM network_control._leader(p_instance);
  UPDATE network_control.operations SET status='in_flight',started_at=clock_timestamp() WHERE id=p_id AND status='reserved';
  IF NOT FOUND THEN RAISE EXCEPTION 'NETWORK_PERMISSION_ALREADY_CONSUMED';END IF;
  IF o.run_id IS NOT NULL THEN UPDATE monitoring.runs SET status='running',started_at=clock_timestamp() WHERE id=o.run_id;END IF;
@@ -566,3 +568,166 @@ BEGIN
  RETURN (SELECT to_jsonb(r) FROM network_control.recovery_receipts r WHERE id=p_plan);
 END $$;
 REVOKE ALL ON FUNCTION network_control.inspect_recovery(uuid) FROM PUBLIC;
+
+-- Stage 4 registration confirmation: own domain and live session lease only.
+CREATE FUNCTION network_control.inspect_instance(p_instance uuid)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+BEGIN
+ RETURN to_jsonb(network_control._leader(p_instance));
+END $$;
+REVOKE ALL ON FUNCTION network_control.inspect_instance(uuid) FROM PUBLIC;
+
+-- Worker-only identity pinning, without granting the login pg_control_system.
+CREATE FUNCTION network_control.storage_identity()
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+BEGIN
+ PERFORM network_control._domain('monitoring');
+ RETURN jsonb_build_object('database',current_database(),'principal',session_user,
+ 'system_identifier',(pg_control_system()).system_identifier::text,
+ 'application',(SELECT version_num FROM public.alembic_version),
+ 'security',(SELECT version_num FROM public.alembic_security_version),
+ 'unsafe_role',(SELECT rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls
+ OR EXISTS(SELECT FROM pg_auth_members WHERE member=r.oid)
+ OR EXISTS(SELECT FROM pg_shdepend WHERE refclassid='pg_authid'::regclass AND refobjid=r.oid AND deptype='o')
+ OR EXISTS(SELECT FROM pg_namespace n WHERE n.nspname IN ('public','monitoring','network_control','inventory','discovery','security','audit') AND has_schema_privilege(r.oid,n.oid,'CREATE'))
+ OR EXISTS(SELECT FROM pg_database d WHERE d.datname=current_database() AND (d.datdba=r.oid OR has_database_privilege(r.oid,d.oid,'CREATE') OR has_database_privilege(r.oid,d.oid,'TEMP')))
+ FROM pg_roles r WHERE rolname=session_user));
+END $$;
+REVOKE ALL ON FUNCTION network_control.storage_identity() FROM PUBLIC;
+
+CREATE FUNCTION monitoring.scheduler_snapshot(p_instance uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE t timestamptz:=clock_timestamp();i network_control.instances%ROWTYPE;
+BEGIN
+ i:=network_control._leader(p_instance);
+ IF i.domain<>'monitoring' THEN RAISE EXCEPTION 'MON_WORKER_REQUIRED';END IF;
+ IF (SELECT paused FROM network_control.control WHERE id=1) THEN RAISE EXCEPTION 'NETWORK_NOT_ALLOWED_OR_PAUSED';END IF;
+ IF EXISTS(SELECT FROM monitoring.schedule s JOIN monitoring.checks c ON c.id=s.check_id
+ WHERE c.enabled AND (s.anchor_at>t OR s.last_slot>t)) THEN RAISE EXCEPTION 'MON_CLOCK_UNCERTAIN';END IF;
+ RETURN jsonb_build_object('observed_at',t,'checks',COALESCE((SELECT jsonb_agg(x.check_id ORDER BY x.next_due_at,x.check_id) FROM (
+ SELECT s.check_id,s.next_due_at FROM monitoring.schedule s JOIN monitoring.checks c ON c.id=s.check_id
+ JOIN monitoring.check_versions v ON (v.check_id,v.revision)=(c.id,c.current_revision)
+ JOIN inventory.resource_identifiers z ON z.id=v.identifier_id
+ JOIN inventory.resources res ON res.id=c.resource_id
+ LEFT JOIN network_control.identifier_barriers b ON b.identifier_id=z.id
+ WHERE c.enabled AND c.blocked_reason IS NULL AND s.generation=c.authorization_generation
+ AND s.next_due_at<=t AND z.valid_until IS NULL AND z.valid_from<=t
+ AND res.administrative_state='active' AND res.archived_at IS NULL
+ AND (b.status IS NULL OR b.status='open')
+ AND NOT EXISTS(SELECT FROM monitoring.runs r WHERE r.check_id=c.id AND r.status IN ('admitted','running','uncertain'))
+ ORDER BY s.next_due_at,s.check_id LIMIT 10) x),'[]'::jsonb));
+END $$;
+REVOKE ALL ON FUNCTION monitoring.scheduler_snapshot(uuid) FROM PUBLIC;
+
+CREATE FUNCTION network_control.retire_instance(p_instance uuid)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE i network_control.instances%ROWTYPE;
+BEGIN
+ i:=network_control._leader(p_instance,false);
+ PERFORM pg_advisory_xact_lock(701030115);
+ IF i.status='closed' THEN RETURN;END IF;
+ PERFORM network_control._leader(p_instance);
+ IF EXISTS(SELECT FROM network_control.operations WHERE instance_id=p_instance AND status IN ('reserved','in_flight','uncertain')) THEN RAISE EXCEPTION 'NETWORK_OPERATION_BUSY';END IF;
+ UPDATE network_control.instances SET status='closed' WHERE id=p_instance;
+END $$;
+REVOKE ALL ON FUNCTION network_control.retire_instance(uuid) FROM PUBLIC;
+
+CREATE FUNCTION network_control.confirm_retired(p_instance uuid)
+RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE i network_control.instances%ROWTYPE;
+BEGIN
+ i:=network_control._leader(p_instance,false);
+ RETURN i.status='closed' AND NOT EXISTS(SELECT FROM network_control.operations WHERE instance_id=p_instance AND status IN ('reserved','in_flight','uncertain'));
+END $$;
+REVOKE ALL ON FUNCTION network_control.confirm_retired(uuid) FROM PUBLIC;
+
+-- HTTP envelope: raw validated partial payload + canonical action/path/version.
+-- Inner storage commands retain their original audit and receipt, atomically.
+CREATE FUNCTION monitoring.http_command(p_resource uuid,p_check uuid,p_actor uuid,p_key uuid,p_action text,p_body jsonb,p_expected bigint)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE role_name text;payload jsonb;response jsonb;inner_key uuid:=gen_random_uuid();cid uuid;
+ c monitoring.checks%ROWTYPE;v monitoring.check_versions%ROWTYPE;cfg jsonb;e uuid;
+BEGIN
+ role_name:=CASE WHEN p_action IN ('create','patch') THEN 'monitoring_editor' WHEN p_action IN ('enable','disable') THEN 'monitoring_operator' END;
+ IF role_name IS NULL THEN RAISE EXCEPTION 'MON_INVALID_CONFIGURATION';END IF;
+ PERFORM network_control._authorize(p_actor,role_name);
+ IF p_action<>'create' AND NOT EXISTS(SELECT FROM monitoring.checks WHERE id=p_check AND resource_id=p_resource) THEN RAISE EXCEPTION 'MON_NOT_FOUND';END IF;
+ payload:=jsonb_build_object('check',p_check,'body',p_body,'expected',p_expected);
+ response:=monitoring._receipt(p_actor,p_key,'http:'||p_action,p_resource,p_check,payload);
+ IF response IS NOT NULL THEN RETURN response;END IF;
+ IF jsonb_typeof(p_body) IS DISTINCT FROM 'object' OR (p_action<>'create' AND (p_expected IS NULL OR p_expected<1)) THEN RAISE EXCEPTION 'MON_INVALID_CONFIGURATION';END IF;
+ -- Preserve canonical barrier/address/resource lock ordering, then check lifecycle.
+ IF p_action='create' THEN
+  PERFORM network_control._lock_identifier((p_body->>'identifier_id')::uuid);
+ ELSE
+  SELECT * INTO STRICT c FROM monitoring.checks WHERE id=p_check;
+  SELECT * INTO STRICT v FROM monitoring.check_versions WHERE check_id=c.id AND revision=c.current_revision;
+  PERFORM network_control._lock_identifier(COALESCE((p_body->>'identifier_id')::uuid,v.identifier_id));
+ END IF;
+ IF EXISTS(SELECT FROM inventory.resources WHERE id=p_resource AND (administrative_state='archived' OR archived_at IS NOT NULL)) THEN RAISE EXCEPTION 'MON_RESOURCE_ARCHIVED';END IF;
+ IF p_action='enable' AND (SELECT paused FROM network_control.control WHERE id=1) THEN RAISE EXCEPTION 'NETWORK_NOT_ALLOWED_OR_PAUSED';END IF;
+ IF p_action='create' THEN
+  cid:=gen_random_uuid();response:=monitoring.create_check(cid,p_resource,p_actor,inner_key,p_body);
+ ELSE
+  cid:=p_check;
+  SELECT * INTO STRICT c FROM monitoring.checks WHERE id=cid;
+  IF EXISTS(SELECT FROM inventory.resources WHERE id=p_resource AND (administrative_state='archived' OR archived_at IS NOT NULL)) THEN RAISE EXCEPTION 'MON_RESOURCE_ARCHIVED';END IF;
+  IF p_action='patch' THEN
+   SELECT * INTO STRICT v FROM monitoring.check_versions WHERE check_id=cid AND revision=c.current_revision;
+   cfg:=jsonb_build_object('identifier_id',v.identifier_id,'namespace',v.namespace,'port',v.port,'interval_seconds',v.interval_seconds,'timeout_ms',v.timeout_ms)||p_body;
+   response:=monitoring.edit_check(cid,p_actor,inner_key,p_expected,cfg);
+  ELSE
+   IF p_body<>'{}'::jsonb THEN RAISE EXCEPTION 'MON_INVALID_CONFIGURATION';END IF;
+   response:=monitoring.set_enabled(cid,p_actor,inner_key,p_expected,p_action='enable');
+  END IF;
+ END IF;
+ SELECT event_id INTO STRICT e FROM monitoring.command_receipts WHERE actor_id=p_actor AND request_id=inner_key;
+ INSERT INTO monitoring.command_receipts VALUES(p_actor,p_key,cid,
+ encode(sha256(convert_to(jsonb_build_array('http:'||p_action,p_resource,payload)::text,'UTF8')),'hex'),
+ 'http:'||p_action,response,e,clock_timestamp());
+ RETURN response;
+END $$;
+REVOKE ALL ON FUNCTION monitoring.http_command(uuid,uuid,uuid,uuid,text,jsonb,bigint) FROM PUBLIC;
+
+CREATE FUNCTION monitoring.check_view(p_check uuid)
+RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+ SELECT to_jsonb(c)||jsonb_build_object('identifier_id',v.identifier_id,'namespace',v.namespace,'ipv4',host(v.target_ipv4),
+ 'port',v.port,'interval_seconds',v.interval_seconds,'timeout_ms',v.timeout_ms,'revision',v.revision,
+ 'confirmed_state',s.confirmed_state,'failure_count',s.failure_count,'success_count',s.success_count,
+ 'last_processed_sequence',s.last_processed_sequence,'last_observation_at',s.last_eligible_completed_at,
+ 'freshness',monitoring.read_state(c.id)->>'freshness',
+ 'operational_condition',CASE WHEN NOT c.enabled THEN 'disabled'
+ WHEN res.administrative_state<>'active' OR res.archived_at IS NOT NULL OR c.blocked_reason='resource_rearm_required' THEN 'blocked_resource'
+ WHEN z.valid_until IS NOT NULL OR z.valid_from>statement_timestamp() OR b.status IN ('closing','closed') THEN 'blocked_target'
+ WHEN c.blocked_reason IS NOT NULL OR ctl.paused OR NOT EXISTS(SELECT FROM network_control.instances i WHERE i.domain='monitoring' AND i.status='ready'
+ AND EXISTS(SELECT FROM pg_locks l WHERE l.locktype='advisory' AND l.granted AND l.pid=i.backend_pid AND l.classid::bigint=0 AND l.objid::bigint=701030114 AND l.objsubid=1)
+ AND EXISTS(SELECT FROM pg_locks l WHERE l.locktype='advisory' AND l.granted AND l.pid=i.backend_pid AND l.objsubid=1 AND l.classid::bigint=((hashtextextended('MON/instance/'||i.id::text,0)>>32)&4294967295) AND l.objid::bigint=(hashtextextended('MON/instance/'||i.id::text,0)&4294967295))) THEN 'blocked_controller'
+ ELSE 'ready' END,
+ 'last_result',(SELECT to_jsonb(r) FROM monitoring.results r WHERE r.check_id=c.id AND r.revision=v.revision ORDER BY r.completed_at DESC,r.id DESC LIMIT 1))
+ FROM monitoring.checks c JOIN monitoring.check_versions v ON (v.check_id,v.revision)=(c.id,c.current_revision)
+ JOIN monitoring.states s ON (s.check_id,s.revision)=(v.check_id,v.revision)
+ JOIN inventory.resources res ON res.id=c.resource_id JOIN inventory.resource_identifiers z ON z.id=v.identifier_id
+ LEFT JOIN network_control.identifier_barriers b ON b.identifier_id=z.id CROSS JOIN network_control.control ctl
+ WHERE c.id=p_check AND ctl.id=1
+$$;
+REVOKE ALL ON FUNCTION monitoring.check_view(uuid) FROM PUBLIC;
+
+CREATE FUNCTION monitoring._resource_rearm() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE c monitoring.checks%ROWTYPE;
+BEGIN
+ IF NEW.administrative_state='active' AND NEW.archived_at IS NULL THEN RETURN NEW;END IF;
+ FOR c IN UPDATE monitoring.checks SET blocked_reason='resource_rearm_required',row_version=row_version+1,
+ authorization_generation=authorization_generation+1,updated_at=clock_timestamp()
+ WHERE resource_id=NEW.id AND enabled AND blocked_reason IS NULL RETURNING * LOOP
+  UPDATE monitoring.schedule SET generation=c.authorization_generation WHERE check_id=c.id;
+  UPDATE monitoring.states SET generation=c.authorization_generation,failure_count=0,success_count=0,
+  last_processed_sequence=greatest(last_processed_sequence,(SELECT next_sequence-1 FROM monitoring.schedule WHERE check_id=c.id)),updated_at=clock_timestamp()
+  WHERE check_id=c.id AND revision=c.current_revision;
+  PERFORM network_control._audit('monitoring.check.blocked',NULL,c.id,jsonb_build_object('reason','resource_rearm_required','resource_id',NEW.id));
+ END LOOP;
+ RETURN NEW;
+END $$;
+CREATE TRIGGER trg_monitoring_resource_rearm AFTER UPDATE OF administrative_state,archived_at ON inventory.resources
+FOR EACH ROW WHEN (OLD.administrative_state IS DISTINCT FROM NEW.administrative_state OR OLD.archived_at IS DISTINCT FROM NEW.archived_at)
+EXECUTE FUNCTION monitoring._resource_rearm();
+REVOKE ALL ON FUNCTION monitoring._resource_rearm() FROM PUBLIC;
