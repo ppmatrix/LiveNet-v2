@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "environment": "DEV",
+  "database": {
+    "host": "172.29.0.2",
+    "port": 5432,
+    "name": "replace_with_pinned_database",
+    "system_identifier": "1",
+    "sslmode": "disable",
+    "ca_file": null
+  },
+  "worker_role": "livenet_monitoring_worker",
+  "password_file": "/etc/livenet/monitoring-pilot/worker-password",
+  "host_id": "00000000-0000-0000-0000-000000000001",
+  "allowed_checks": [
+    {
+      "id": "00000000-0000-0000-0000-000000000002",
+      "namespace": "lab",
+      "ipv4": "10.42.0.9",
+      "port": 443
+    }
+  ]
+}

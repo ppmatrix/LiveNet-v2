@@ -731,3 +731,38 @@ CREATE TRIGGER trg_monitoring_resource_rearm AFTER UPDATE OF administrative_stat
 FOR EACH ROW WHEN (OLD.administrative_state IS DISTINCT FROM NEW.administrative_state OR OLD.archived_at IS DISTINCT FROM NEW.archived_at)
 EXECUTE FUNCTION monitoring._resource_rearm();
 REVOKE ALL ON FUNCTION monitoring._resource_rearm() FROM PUBLIC;
+
+-- Standard runtime bootstrap contract, no grants on SID catalog to its login.
+CREATE FUNCTION network_control.runtime_contract(p_namespace text)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+BEGIN
+ PERFORM network_control._domain('discovery');
+ RETURN jsonb_build_object('database',current_database(),'system_identifier',(pg_control_system()).system_identifier::text,
+ 'application',(SELECT version_num FROM public.alembic_version),'security',(SELECT version_num FROM public.alembic_security_version),
+ 'runtime_role',(SELECT runtime_role FROM network_control.control WHERE id=1),
+ 'paused',(SELECT paused FROM network_control.control WHERE id=1),
+ 'binding',(SELECT policy->p_namespace FROM network_control.control WHERE id=1));
+END $$;
+REVOKE ALL ON FUNCTION network_control.runtime_contract(text) FROM PUBLIC;
+
+CREATE FUNCTION network_control.rollback_clear()
+RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+BEGIN
+ PERFORM network_control._domain('discovery');
+ RETURN (SELECT paused FROM network_control.control WHERE id=1)
+ AND NOT EXISTS(SELECT FROM discovery.jobs WHERE status IN ('queued','running','cancelling'))
+ AND NOT EXISTS(SELECT FROM network_control.operations WHERE status IN ('reserved','in_flight','uncertain'))
+ AND NOT EXISTS(SELECT FROM monitoring.runs WHERE status IN ('admitted','running','uncertain'))
+ AND NOT EXISTS(SELECT FROM network_control.identifier_barriers WHERE status='closing')
+ AND NOT EXISTS(SELECT FROM pg_locks WHERE locktype='advisory' AND granted AND classid::bigint=0 AND objsubid=1
+ AND objid::bigint IN (701030113,701030114) AND database=(SELECT oid FROM pg_database WHERE datname=current_database()));
+END $$;
+REVOKE ALL ON FUNCTION network_control.rollback_clear() FROM PUBLIC;
+
+CREATE FUNCTION network_control.identifier_state(p_id uuid)
+RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+ SELECT CASE WHEN i.valid_until IS NOT NULL THEN 'closed' ELSE COALESCE(b.status,'open') END
+ FROM inventory.resource_identifiers i LEFT JOIN network_control.identifier_barriers b ON b.identifier_id=i.id
+ WHERE i.id=p_id
+$$;
+REVOKE ALL ON FUNCTION network_control.identifier_state(uuid) FROM PUBLIC;

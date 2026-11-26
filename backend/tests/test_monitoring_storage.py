@@ -96,11 +96,14 @@ def create(s,port=22,**extra):
     return result
 
 
-def leader(s,domain='monitoring'):
+def leader(s,domain='monitoring', *, identity=None):
     c=s.connect(WORKER if domain=='monitoring' else 'mon_test_runtime');key=701030114 if domain=='monitoring' else 701030113
     assert sql(c,'SELECT pg_try_advisory_lock(:k)',k=key).scalar_one();c.commit()
-    instance=uuid4();host=uuid4();boot=uuid4()
-    epoch=sql(c,'SELECT network_control.register_instance(:id,:d,:h,:b,777,1)',id=instance,d=domain,h=host,b=boot).scalar_one();c.commit()
+    instance=uuid4();host=uuid4()
+    boot,pid,ticks = (uuid4(),777,1) if identity is None else (
+        identity['boot_id'],identity['pid'],identity['start_ticks'])
+    epoch=sql(c,'SELECT network_control.register_instance(:id,:d,:h,:b,:pid,:ticks)',
+              id=instance,d=domain,h=host,b=boot,pid=pid,ticks=ticks).scalar_one();c.commit()
     return SimpleNamespace(connection=c,id=instance,epoch=epoch,host=host,boot=boot,domain=domain)
 
 

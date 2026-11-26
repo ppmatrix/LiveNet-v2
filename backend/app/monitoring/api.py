@@ -1,11 +1,12 @@
-"""Resource-scoped Monitoring HTTP API; no worker, socket or scheduler imports."""
+"""Monitoring HTTP API; no worker, socket or scheduler imports."""
 from datetime import datetime, timezone
+import ipaddress
 import json
 import re
 from uuid import UUID
 
 from flask import Blueprint, current_app, request, jsonify, url_for
-from sqlalchemy import select, func, text
+from sqlalchemy import select, func, text, true
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.sql.elements import ColumnElement
 from werkzeug.exceptions import HTTPException
@@ -53,8 +54,8 @@ def check_parent(session,rid,cid):
         raise Problem(404,'not_found')
 
 
-def paging(history=False):
-    allowed={'page','per_page'}|({'from','to'} if history else set())
+def paging(history=False, extra=()):
+    allowed={'page','per_page'}|({'from','to'} if history else set())|set(extra)
     if set(request.args)-allowed or any(len(request.args.getlist(k))!=1 for k in request.args):raise Problem(400,'invalid_request')
     values={}
     for key,default,maximum in (('page','1',2147483647),('per_page','20',100)):
@@ -96,6 +97,10 @@ def body(action):
 def view(session,cid):
     value=session.scalar(text('SELECT monitoring.check_view(:id)'),dict(id=cid))
     if value is None:raise Problem(404,'not_found')
+    return with_effective_state(value)
+
+
+def with_effective_state(value):
     condition=value['operational_condition'];fresh=value['freshness']
     value['effective_state']=('disabled' if condition=='disabled' else 'blocked' if condition.startswith('blocked_')
         else 'unknown' if fresh=='clock_uncertain' else 'stale' if fresh=='stale' else value['confirmed_state'])
@@ -106,6 +111,50 @@ def etag(cid,version):return f'"mon-check:{cid}:{version}"'
 
 
 def readonly(session):session.execute(text('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY'))
+
+
+def service_status(session):
+    """Read existing grants/catalogs only; a leader lock is not a READY proof.
+
+    This aggregate intentionally exposes no worker identity or credentials. The
+    database predicate prevents a leader in another installation being counted.
+    Neither reading this status nor enabling a check starts a worker.
+    """
+    row=session.execute(text("""SELECT statement_timestamp() AS observed_at,
+      (network_control.runtime_contract(NULL)->>'paused')::boolean AS network_paused,
+      EXISTS(SELECT FROM pg_catalog.pg_locks l JOIN pg_catalog.pg_stat_activity a ON a.pid=l.pid
+        WHERE l.locktype='advisory' AND l.granted AND l.mode='ExclusiveLock'
+        AND l.classid::bigint=0 AND l.objid::bigint=701030114 AND l.objsubid=1
+        AND l.database=a.datid AND a.datname=current_database()
+        AND a.usename='livenet_monitoring_worker') AS leader_present""")).mappings().one()
+    return dict(state='leader_present' if row['leader_present'] else 'inactive',
+                network_paused=row['network_paused'],observed_at=row['observed_at'].isoformat())
+
+
+def configured_target_allowed(session,cid):
+    """Validate configuration as well as enable/claim, without admitting TCP.
+
+    Called after http_command's locks and before its transaction commits: a
+    rejection rolls back configuration, version, idempotency receipt and audit.
+    A controller pause does not prevent preparing an allowed disabled check.
+    SQL remains the authority for revalidating policy before every operation.
+    """
+    c,v=Check.__table__.c,CheckVersion.__table__.c
+    row=session.execute(select(v.namespace,v.target_ipv4,v.port).where(
+        c.id==cid,v.check_id==c.id,v.revision==c.current_revision)).one()
+    contract=session.scalar(text('SELECT network_control.runtime_contract(:ns)'),dict(ns=row.namespace))
+    binding=contract['binding']
+    if not target_allowed(binding, str(row.target_ipv4).split('/')[0], row.port):
+        raise Problem(409,'target_not_allowed')
+
+
+def target_allowed(binding, ipv4, port):
+    if not isinstance(binding,dict):
+        return False
+    address=ipaddress.IPv4Address(ipv4)
+    networks=[ipaddress.IPv4Network(n,strict=True) for n in binding['networks']]
+    return port in binding['ports'] and any(
+        address in n and (n.prefixlen>=31 or address not in (n.network_address,n.broadcast_address)) for n in networks)
 
 
 @bp.errorhandler(Exception)
@@ -129,6 +178,121 @@ def errors(error):
     return jsonify(error=dict(code=code,message='Não foi possível concluir a operação de disponibilidade.')),status
 
 
+@bp.get('/api/v1/monitoring/overview')
+def overview():
+    deps, _, scope = caller()
+    query = paging()
+    checks, results = Check.__table__, Result.__table__
+    resources = checks.join(Resource, Resource.id == checks.c.resource_id)
+    latest = (select(results.c.technical_code).where(results.c.check_id == checks.c.id,
+              results.c.revision == checks.c.current_revision)
+              .order_by(results.c.completed_at.desc(), results.c.id.desc()).limit(1)
+              .correlate(checks).lateral())
+    code = latest.c.technical_code
+    page = (select(checks.c.id, checks.c.created_at, Resource.display_name).select_from(resources).where(scope)
+            .order_by(checks.c.created_at.desc(), checks.c.id.desc())
+            .offset((query['page']-1)*query['per_page']).limit(query['per_page']).subquery())
+    with deps.open_session() as session, session.begin():
+        readonly(session)
+        summary = dict(session.execute(select(
+            func.count().label('total'),
+            func.count().filter(checks.c.enabled).label('enabled'),
+            func.count().filter(~checks.c.enabled).label('disabled'),
+            func.count().filter(code == 'connected').label('connected'),
+            func.count().filter(code != 'connected').label('failed'),
+            func.count().filter(code.is_(None)).label('no_results'),
+        ).select_from(resources.outerjoin(latest, true())).where(scope)).mappings().one())
+        views = session.execute(select(page.c.display_name, func.monitoring.check_view(page.c.id))
+                                .select_from(page).order_by(page.c.created_at.desc(), page.c.id.desc())).all()
+        targets = current_app.config.get('MONITORING_TARGETS')
+        bindings = {}
+        items = []
+        for name, value in views:
+            value = with_effective_state(value)
+            ns, ipv4, port = value['namespace'], value['ipv4'], value['port']
+            if ns not in bindings:
+                bindings[ns] = session.scalar(select(func.network_control.runtime_contract(ns)))['binding']
+            allowed = target_allowed(bindings[ns], ipv4, port)
+            authorized = (False if not allowed else None if targets is None else
+                          targets.get(UUID(value['id'])) == (ns, ipv4, port))
+            items.append(dict(value, resource_name=name, check_type='tcp', authorized=authorized))
+        recent = availability_events(session, scope, {'page': 1, 'per_page': 20})
+        service = service_status(session)
+    return jsonify(items=items, total=summary['total'], summary=summary, service=service, events=recent, **query)
+
+
+def availability_events(session, scope, query, *, kind=None, count=False):
+    checks, transitions, versions = (model.__table__ for model in (Check, Transition, CheckVersion))
+    source = checks.join(Resource, Resource.id == checks.c.resource_id).join(
+        transitions, transitions.c.check_id == checks.c.id,
+    ).join(versions, (versions.c.check_id == transitions.c.check_id) & (versions.c.revision == transitions.c.revision))
+    outage = transitions.c.after_state == 'down'
+    recovery = transitions.c.before_state == 'down'
+    where = [scope, {'outage': outage, 'recovery': recovery}.get(kind, outage | recovery)]
+    stamp = transitions.c.occurred_at
+    if 'from' in query:
+        where.append(stamp >= query['from'])
+    if 'to' in query:
+        where.append(stamp < query['to'])
+    rows = session.execute(select(
+        transitions.c.id, transitions.c.check_id, stamp, transitions.c.before_state,
+        transitions.c.after_state, checks.c.resource_id, Resource.display_name.label('resource_name'),
+        func.host(versions.c.target_ipv4).label('ipv4'), versions.c.port,
+    ).select_from(source).where(*where).order_by(stamp.desc(), transitions.c.id.desc())
+        .offset((query['page']-1)*query['per_page']).limit(query['per_page'])).mappings()
+    events = [dict(event, occurred_at=event['occurred_at'].isoformat()) for event in rows]
+    if count:
+        return events, session.scalar(select(func.count()).select_from(source).where(*where))
+    return events
+
+
+def problem_kind(view, service):
+    freshness = view['freshness']
+    if freshness == 'stale':
+        return 'stale'
+    if freshness == 'never_observed':
+        return 'no_results' if view['last_result'] is None else 'no_evidence'
+    if freshness == 'clock_uncertain':
+        return 'clock_uncertain'
+    if (service['state'] == 'leader_present' and not service['network_paused']
+            and view['operational_condition'] == 'ready' and view['confirmed_state'] == 'down'):
+        return 'outage'
+    return None
+
+
+@bp.get('/api/v1/monitoring/alerts')
+def alerts():
+    deps, _, scope = caller()
+    query = paging(True, extra=('resource_id', 'kind'))
+    kind = request.args.get('kind')
+    if kind not in (None, 'outage', 'recovery'):
+        raise Problem(400, 'invalid_request')
+    checks = Check.__table__
+    source = checks.join(Resource, Resource.id == checks.c.resource_id)
+    selected = scope
+    if 'resource_id' in request.args:
+        selected = scope & (Resource.id == uuid(request.args['resource_id']))
+    with deps.open_session() as session, session.begin():
+        readonly(session)
+        service = service_status(session)
+        resources = session.execute(select(Resource.id, Resource.display_name).select_from(source)
+                                    .where(scope).distinct().order_by(Resource.display_name, Resource.id)).mappings()
+        choices = [dict(row) for row in resources]
+        views = session.execute(select(Resource.display_name, func.monitoring.check_view(checks.c.id))
+                                .select_from(source).where(selected, checks.c.enabled)
+                                .order_by(Resource.display_name, checks.c.id))
+        problems = []
+        for name, value in views:
+            reason = problem_kind(value, service)
+            if reason:
+                problems.append(dict(check_id=value['id'], resource_id=value['resource_id'], resource_name=name,
+                                     ipv4=value['ipv4'], port=value['port'], kind=reason,
+                                     last_observation_at=value['last_observation_at']))
+        events, total = availability_events(session, selected, query, kind=kind, count=True)
+    return jsonify(service=service, resources=choices, problems=problems, events=events, total=total,
+                   page=query['page'], per_page=query['per_page'])
+
+
 @bp.get(PREFIX)
 def collection(resource_id):
     deps,_,scope=caller();rid=uuid(resource_id);query=paging()
@@ -139,7 +303,8 @@ def collection(resource_id):
             total=session.scalar(select(func.count()).select_from(Check.__table__).where(where))
             ids=session.scalars(select(c.id).where(where).order_by(c.created_at.desc(),c.id.desc()).offset((query['page']-1)*query['per_page']).limit(query['per_page'])).all()
             items=[view(session,cid) for cid in ids]
-    return jsonify(items=items,total=total,**query)
+            service=service_status(session)
+    return jsonify(items=items,total=total,service=service,**query)
 
 
 @bp.get(PREFIX+'/<check_id>')
@@ -182,6 +347,7 @@ def mutate(resource_id,check_id=None):
     action=('create' if check_id is None else 'patch' if request.method=='PATCH' else request.path.rsplit('/',1)[1])
     deps,identity,scope=caller(True,action in ('enable','disable'));rid=uuid(resource_id);cid=uuid(check_id) if check_id else None
     if request.args:raise Problem(400,'invalid_request')
+    if action=='enable' and current_app.config.get('NETWORK_ADMISSIONS_BLOCKED'):raise Problem(503,'monitoring_unavailable')
     data=body(action);key=uuid(request.headers.get('Idempotency-Key'))
     expected=None
     if cid:
@@ -198,6 +364,7 @@ def mutate(resource_id,check_id=None):
                                    dict(rid=rid,cid=cid,actor=identity.actor_id,key=key,action=action,body=json.dumps(data),expected=expected))
             # Functions hold the resource lock in canonical barrier/resource order.
             session.expire_all();parent(session,rid,scope)
+            if action in ('create','patch'):configured_target_allowed(session,uuid(payload['id']))
     response=jsonify(payload);response.status_code=201 if action=='create' else 200
     response.headers['ETag']=etag(payload['id'],payload['row_version'])
     response.headers['Location']=url_for('monitoring.detail',resource_id=rid,check_id=payload['id'])

@@ -340,10 +340,13 @@ class Controller:
             s = self.store.operation(e.op, self.instance)
             if s is None:
                 # Never infer rollback merely from a temporarily invisible row.
-                if e.commit_uncertain and not self.store.transaction_gone(e.uncertain_backend):
-                    raise Blocked('NETWORK_ORIGINAL_TRANSACTION_UNRESOLVED')
-                self._retire(e)
-                return
+                if e.commit_uncertain:
+                    if not self.store.transaction_gone(e.uncertain_backend):
+                        raise Blocked('NETWORK_ORIGINAL_TRANSACTION_UNRESOLVED')
+                    s = self.store.operation(e.op, self.instance)
+                if s is None:
+                    self._retire(e)
+                    return
             if s['instance_id'] != str(self.instance) or s['epoch'] != self.epoch:
                 raise Blocked('NETWORK_OWNER_MISMATCH')
             if e.factory_entered and not e.physical_closed:

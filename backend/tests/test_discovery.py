@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import RLock,Event,Thread
 from types import SimpleNamespace
 from unittest.mock import Mock
-from uuid import uuid4
+from uuid import UUID,uuid4
 import errno
 import json
 import time
@@ -92,7 +92,12 @@ def store(tmp_path):
 
 def ready_worker(repo,p=None,network=None):
     p=p or policy()
-    leader=Mock();leader.execute.return_value.scalar_one.return_value=True
+    leader=Mock()
+    schema_probe=Mock()
+    schema_probe.scalar_one.return_value=False
+    result=leader.execute.return_value
+    result.scalar_one.return_value=True
+    leader.execute.side_effect=lambda statement, *args: schema_probe if 'to_regnamespace' in str(statement) else result
     leader.execute.return_value.mappings.return_value.one.side_effect=lambda:dict(pid=7,started='fixture',held=repo.lease_valid)
     identity=dict(pid=99999999,start_ticks='1',boot_id='00000000-0000-0000-0000-000000000001',instance=str(uuid4()))
     journal=Journal(repo.journal_directory,'fixture-installation',identity=identity)
@@ -252,6 +257,54 @@ def test_api_permissions_scope_and_disabled_mode(store):
     assert client.post(base+'/jobs',json={'target':'10.42.0.1/32'}).status_code==503
     access.resolve_identity=lambda:None
     assert client.get(base+'/jobs').status_code==401
+
+
+@pytest.fixture
+def ports_api(store):
+    repo,sessions,identity=store
+    access=SimpleNamespace(resolve_identity=lambda:identity,read_scope=lambda i:true(),can_create=lambda *args:True)
+    worker=ready_worker(repo)
+    app=create_app('testing',inventory_access=access,inventory_session_factory=sessions,discovery_policy=policy())
+    app.extensions['discovery']['repository']=repo
+    app.extensions['discovery']['coordinator']=worker.coordinator
+    return app.test_client(),worker,repo
+
+
+@pytest.mark.parametrize('ports',[[],None,22,'22',{},[True],[22.0],['22'],[[22]],[0],[65536],[-1],[22,22],[80]])
+def test_api_rejects_invalid_or_unauthorized_job_ports_without_blocking(ports_api,ports):
+    client,worker,repo=ports_api
+    response=client.post('/api/v1/discovery/jobs',json=dict(target='10.42.0.1/32',ports=ports))
+    assert response.status_code==400 and response.json['error']['code']=='invalid_request'
+    assert repo.jobs()==[] and worker.coordinator.state=='READY' and not worker.coordinator.grants
+    worker.probe.assert_not_called()
+
+
+def test_api_persists_explicit_subset_without_changing_global_policy(ports_api):
+    client,worker,repo=ports_api
+    before=worker.policy.snapshot()
+    response=client.post('/api/v1/discovery/jobs',json=dict(target='10.42.0.1/32',ports=[443]))
+    assert response.status_code==202
+    saved=repo.job(UUID(response.json['id']))
+    assert saved['policy']['ports']==[443] and saved['policy']['global_policy']==before
+    assert client.get('/api/v1/discovery/jobs/'+response.json['id']).json['policy']==saved['policy']
+    assert worker.policy.snapshot()==before
+    worker.probe.assert_not_called()
+
+
+def test_api_without_ports_keeps_historical_snapshot(ports_api):
+    client,worker,repo=ports_api
+    response=client.post('/api/v1/discovery/jobs',json=dict(target='10.42.0.1/32'))
+    assert response.status_code==202 and response.json['policy']==worker.policy.snapshot()
+    assert 'global_policy' not in repo.job(UUID(response.json['id']))['policy']
+
+
+def test_subset_does_not_authorize_old_job_after_restart(store):
+    repo,_,identity=store
+    old=repo.enqueue(policy(),'10.42.0.1/32',identity,ports=[22])
+    worker=ready_worker(repo)
+    assert repo.job(UUID(old['id']))['status']=='interrupted'
+    assert worker.run_one() is False
+    worker.probe.assert_not_called()
 
 
 def test_different_candidates_same_ip_are_not_auto_merged_or_silently_duplicated(store):

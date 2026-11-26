@@ -62,6 +62,7 @@ def register(bp):
             with session.begin():
                 readonly(session)
                 result = service.list_rows(session,rid,scope,state=state,page=paging['page'],per_page=paging['per_page'],ns=ns)
+                if deps.identifier_closer is not None:deps.identifier_closer.describe(session,result)
         return jsonify(result)
 
     @bp.get('/resources/<resource_id>/identifiers/<identifier_id>')
@@ -74,6 +75,7 @@ def register(bp):
                     ResourceIdentifier.resource_id==rid,ResourceIdentifier.identifier_type.in_(('ipv4','IPv4'))))
                 if row is None:raise service.IdentifierError(404,'not_found')
                 result = service.result(row,parent,False)
+                if deps.identifier_closer is not None:deps.identifier_closer.describe(session,result)
         return jsonify(result)
 
     @bp.post('/resources/<resource_id>/identifiers')
@@ -89,6 +91,8 @@ def register(bp):
     def close_identifier(resource_id,identifier_id):
         deps, identity, scope, _ = dependencies(True)
         rid = validate_resource_id(resource_id); iid = validate_resource_id(identifier_id); data = body(True)
+        if deps.identifier_closer is not None:
+            return jsonify(deps.identifier_closer.close(deps,rid,iid,data,identity,scope))
         with deps.open_session() as session:
             with session.begin():result = service.close(session,rid,iid,data,identity,scope)
         return jsonify(result)

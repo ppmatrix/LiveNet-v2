@@ -14,6 +14,7 @@ from app.dedicated import _secret, _database_host, _check_libpq_environment
 from app.network_control.store import PostgresStore
 from app.monitoring.worker import Scheduler
 from installation import require
+from installation.rbac_contract import SECURITY_REVISIONS
 
 
 @dataclass(frozen=True,repr=False)
@@ -23,7 +24,11 @@ class MonitorSettings:
     @classmethod
     def load(cls,path):
         # Private configuration contains only the worker credential reference.
-        value=json.loads(_secret(path),object_pairs_hook=cls._pairs)
+        return cls.from_json(_secret(path), path)
+
+    @classmethod
+    def from_json(cls, raw, path):
+        value=json.loads(raw,object_pairs_hook=cls._pairs)
         require(set(value)=={'version','environment','database','worker_role','password_file','host_id'},'MON_CONFIG_FIELDS')
         require(type(value['version']) is int and value['version']==1,'MON_CONFIG_VERSION')
         require(value['environment'] in {'DEV','STAGING','PROD'},'MON_ENVIRONMENT')
@@ -68,7 +73,7 @@ class MonitorSettings:
             receipt=connection.execute(text('SELECT network_control.storage_identity()')).scalar_one()
             require(receipt['database']==db['name'] and receipt['system_identifier']==db['system_identifier'],'MON_WRONG_DATABASE')
             require(receipt['principal']==v['worker_role'] and receipt['unsafe_role'] is False,'MON_UNSAFE_WORKER')
-            require(receipt['application']=='d003a01a7230' and receipt['security']=='b12c01a7230','MON_SCHEMA_REQUIRED')
+            require(receipt['application']=='d003a01a7230' and receipt['security'] in SECURITY_REVISIONS,'MON_SCHEMA_REQUIRED')
             connection.rollback()
             return connection
         except BaseException:

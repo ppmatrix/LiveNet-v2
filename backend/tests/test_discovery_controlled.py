@@ -1,5 +1,6 @@
 """Real C-E journal/claims plus common PostgreSQL budget; no real TCP sockets."""
 import errno
+import json
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event, Lock, get_ident
 from types import SimpleNamespace
@@ -44,11 +45,11 @@ def controlled(store,tmp_path):
     runtime=create_engine(URL.create('postgresql+psycopg',username='mon_test_runtime',host=str(store.pg.sock),database='mon_disp_storage_test'),poolclass=NullPool,hide_parameters=True,
                          connect_args={'options':'-c statement_timeout=5000 -c lock_timeout=1000'})
     repo=Repository(sessionmaker(bind=runtime,expire_on_commit=False));workers=[];sockets=[]
-    def make(p=None,factory=None):
+    def make(p=None,factory=None,*,host_id=None):
         p=p or policy(network_namespace='lab')
         coord=Coordinator(repo,p,Journal(tmp_path/('journal'+str(len(workers))),'stage4'))
         st=PostgresStore(runtime.connect)
-        def register(c):return register_discovery_controller(c,st,uuid4(),coord.journal.identity)
+        def register(c):return register_discovery_controller(c,st,host_id or uuid4(),coord.journal.identity)
         def raw(*args):
             assert coord.journal.read('attempt')==coord.active_attempt
             assert coord.active_attempt is not None
@@ -77,6 +78,65 @@ def test_worker_journal_before_each_tcp_and_one_reservation_per_port(controlled)
     assert w.coordinator.journal.read('attempt') is None
     assert len(list(w.coordinator.journal.directory.glob('attempt-archived-*.json')))==1
     assert w.run_one() is False
+
+
+def test_explicit_three_ports_use_only_three_common_reservations(controlled):
+    f=controlled
+    global_ports=[22,80,443,445,3389,8006]
+    with f.s.pg.admin.begin() as c:
+        sql(c,'UPDATE network_control.control SET policy=CAST(:policy AS jsonb)',
+            policy=json.dumps({'lab':dict(networks=['10.42.0.0/24'],ports=global_ports)}))
+    calls=[]
+    def factory(*args):return RawSocket(action=calls.append)
+    p=policy(network_namespace='lab',ports=global_ports)
+    w=f.make(p,factory);w.acquire()
+    ident=UUID(w.coordinator.submit('10.42.0.9/32',f.identity,ports=[22,80,443])['id'])
+    saved=f.repo.job(ident)['policy'];assert saved['ports']==[22,80,443] and saved['global_policy']==p.snapshot()
+    assert w.run_one()
+    assert calls==[('10.42.0.9',22),('10.42.0.9',80),('10.42.0.9',443)]
+    row=f.repo.job(ident)
+    assert row['status']=='completed' and row['processed']==1
+    assert [r['port'] for r in row['observations'][0]['evidence']['ports']]==[22,80,443]
+    with f.s.pg.admin.connect() as c:
+        ops=list(sql(c,'SELECT host(target_ipv4),port,closure_proof FROM network_control.operations WHERE job_id=:job ORDER BY port',job=ident))
+        assert ops==[('10.42.0.9',22,'socket_closed'),('10.42.0.9',80,'socket_closed'),('10.42.0.9',443,'socket_closed')]
+        assert sql(c,"SELECT count(*) FROM network_control.operations WHERE status IN ('reserved','in_flight','uncertain')").scalar_one()==0
+    assert w.coordinator.journal.read('attempt') is None and p.snapshot()['ports']==global_ports
+
+
+def test_subset_still_interrupts_when_global_configuration_changes(controlled):
+    f=controlled;w=f.make();w.acquire()
+    ident=UUID(w.coordinator.submit('10.42.0.9/32',f.identity,ports=[22])['id'])
+    w.policy=policy(network_namespace='lab',ports=[22])
+    assert w.run_one()
+    assert f.repo.job(ident)['status']=='interrupted' and not f.sockets
+
+
+def test_effective_policy_tampering_does_not_probe_additional_ports(controlled):
+    f=controlled;w=f.make();w.acquire()
+    ident=UUID(w.coordinator.submit('10.42.0.9/32',f.identity,ports=[22])['id'])
+    # Inject only after claim/confirmation to exercise the probe's durable hash
+    # check rather than request validation.
+    confirm=f.repo.confirm_running
+    def changed(*args):
+        confirm(*args)
+        # The runtime cannot UPDATE policy. Inject corruption using only the
+        # disposable cluster's admin, without changing runtime grants.
+        with f.s.pg.admin.begin() as c:
+            sql(c,"UPDATE discovery.jobs SET policy=jsonb_set(policy,'{ports}',CAST(:ports AS jsonb)) WHERE id=:id",ports=json.dumps([22,443]),id=ident)
+    f.repo.confirm_running=changed
+    with pytest.raises(Exception):w.run_one()
+    assert w.coordinator.state=='BLOCKED' and not f.sockets
+
+
+def test_subset_tampered_before_claim_cannot_expand_transient_permission(controlled):
+    f=controlled;w=f.make();w.acquire()
+    ident=UUID(w.coordinator.submit('10.42.0.9/32',f.identity,ports=[22])['id'])
+    with f.s.pg.admin.begin() as c:
+        sql(c,"UPDATE discovery.jobs SET policy=jsonb_set(policy,'{ports}',CAST(:ports AS jsonb)) WHERE id=:id",ports=json.dumps([22,443]),id=ident)
+    with pytest.raises(JournalError,match='policy_authorization_changed'):w.run_one()
+    assert not f.sockets and not w.coordinator.grants and not w.coordinator.grant_policies
+    assert w.coordinator.state=='BLOCKED'
 
 
 @pytest.mark.parametrize('missing',['namespace','controller'])
@@ -191,13 +251,16 @@ def test_shared_budget_discovery_eight_plus_monitoring_two_never_exceeds_ten(con
     assert f.repo.job(ident)['status']=='completed' and len(raws)==9
 
 
-def test_monitoring_endpoint_conflict_blocks_discovery_without_false_observation(controlled):
+def test_monitoring_endpoint_conflict_skips_port_without_blocking_discovery(controlled):
     f=controlled;m=leader(f.s);check=create(f.s)['id'];enable(f.s,check);claim(f.s,m,check)
     w=f.make(policy(network_namespace='lab',ports=[22]));w.acquire();ident=submit(f,w)
-    with pytest.raises(JournalError):w.run_one()
-    assert w.coordinator.state=='BLOCKED' and not f.sockets
-    assert f.repo.job(ident)['observations']==[]
-    assert w.coordinator.journal.read('attempt') is not None
+    assert w.run_one()
+    assert w.coordinator.state=='READY' and not f.sockets
+    obs, = f.repo.job(ident)['observations']
+    assert obs['outcome']=='error'
+    assert obs['evidence']['ports']==[dict(port=22,result='local_error',code='NETWORK_CAPACITY_UNAVAILABLE')]
+    assert w.coordinator.journal.read('attempt') is None
+    assert w.run_one() is False
 
 
 def test_corrupt_journal_after_claim_prevents_network(controlled,monkeypatch):
@@ -312,10 +375,19 @@ def test_discovery_evidence_semantics_are_preserved(controlled,number,expected):
     assert f.repo.job(ident)['observations'][0]['outcome']==expected and raw.closed
 
 
-def test_operational_routes_still_select_original_worker():
-    from pathlib import Path
-    route=Path(__file__).resolve().parents[1]/'app/discovery/routes.py'
-    assert 'ControlledWorker' not in route.read_text()
+def test_routes_select_controlled_only_explicitly(monkeypatch):
+    from app import create_app
+    from app.discovery.worker import Worker
+    seen=[]
+    monkeypatch.setattr(Worker,'start',lambda self:seen.append(type(self)))
+    monkeypatch.setattr(ControlledWorker,'start',lambda self:seen.append(type(self)))
+    legacy=create_app('testing',discovery_policy=policy(),discovery_leader_factory=lambda:None)
+    controlled=create_app('testing',discovery_mode='controlled',discovery_policy=policy(network_namespace='lab'),
+                          discovery_leader_factory=lambda:None,discovery_journal=object(),discovery_controller_factory=lambda _:None)
+    blocked=create_app('testing',discovery_mode='blocked',discovery_policy=policy(network_namespace='lab'))
+    assert seen==[Worker,ControlledWorker]
+    assert blocked.extensions['discovery']['worker'] is None
+
 
 
 def test_namespace_config_never_falls_back_to_legacy_probe(controlled):

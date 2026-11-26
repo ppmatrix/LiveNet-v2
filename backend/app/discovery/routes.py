@@ -52,8 +52,9 @@ def start():
     extension,_,identity,_=access(write=True)
     request.max_content_length=16384
     payload=request.get_json()
-    if not isinstance(payload,dict) or set(payload)!={'target'}:raise Problem(400,'invalid_request')
-    return jsonify(extension['coordinator'].submit(payload['target'],identity)),202
+    if not isinstance(payload,dict) or 'target' not in payload or set(payload)-{'target','ports'}:raise Problem(400,'invalid_request')
+    options={'ports':payload['ports']} if 'ports' in payload else {}
+    return jsonify(extension['coordinator'].submit(payload['target'],identity,**options)),202
 
 
 @bp.get('/jobs/<identifier>')
@@ -91,15 +92,29 @@ def decision(identifier):
     return jsonify(extension['repository'].decide(validate_resource_id(identifier),request.get_json(),identity,scope,dependencies.access.can_create))
 
 
-def init_discovery(app,policy=None,leader_factory=None,network_probe=None,*,journal=None):
+def init_discovery(app,policy=None,leader_factory=None,network_probe=None,*,journal=None,mode="legacy",controller_factory=None):
     repository=Repository(app.extensions['inventory'].open_session)
     coordinator=Coordinator(repository,policy,journal)
     app.extensions['discovery']=dict(policy=policy,repository=repository,worker=None,coordinator=coordinator)
     app.register_blueprint(bp,url_prefix='/api/v1/discovery')
-    if policy is not None and leader_factory is not None:
+    if mode not in {'legacy','controlled','blocked'}:raise ValueError('Invalid Discovery mode')
+    if mode=='blocked':
+        coordinator.block('network_admissions_blocked')
+        return
+    if mode=='controlled':
+        if policy is None or policy.network_namespace is None or leader_factory is None or controller_factory is None or journal is None:
+            coordinator.block('network_control_required')
+            return
+        from .controlled import ControlledWorker
+        worker=ControlledWorker(repository,policy,leader_factory,coordinator=coordinator,controller_factory=controller_factory)
+    elif policy is not None and policy.network_namespace is not None:
+        coordinator.block('network_control_required')
+        return  # An explicit namespace never falls back to Worker.
+    elif policy is not None and leader_factory is not None:
         worker=Worker(repository,policy,leader_factory,coordinator=coordinator,
                       **({'network_probe':network_probe} if network_probe else {}))
-        app.extensions['discovery']['worker']=worker
-        worker.start()
     else:
         coordinator.block('not_configured' if policy is None else 'leadership_unavailable')
+        return
+    app.extensions['discovery']['worker']=worker
+    worker.start()

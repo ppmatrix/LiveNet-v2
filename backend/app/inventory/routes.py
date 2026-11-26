@@ -46,8 +46,9 @@ def handle_archived_resource(error):
 
 
 class InventoryDependencies:
-    def __init__(self, access=None, session_factory=None):
+    def __init__(self, access=None, session_factory=None, identifier_closer=None):
         self.access = access if access is not None else DenyInventoryAccess()
+        self.identifier_closer = identifier_closer
         self._session_factory = session_factory
         self._lock = Lock()
 

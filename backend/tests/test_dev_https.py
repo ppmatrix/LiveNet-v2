@@ -358,7 +358,8 @@ def test_diagnostics_never_include_request_or_exception_values(servers, certific
     assert 'wsgi_error' in caplog.text and 'request_finished' in caplog.text
 
 
-def test_real_https_standard_security_inventory_and_disabled_discovery(servers, certificates, tmp_path):
+def test_real_https_standard_security_inventory_and_disabled_discovery(servers, certificates, tmp_path, monkeypatch):
+    monkeypatch.setattr('installation.network_runtime.select_mode', lambda *args, **kwargs: ('legacy', False))
     from test_standard_runtime import configuration
     from installation.runtime import create_standard_app
     from app.security.models import LocalUser, GlobalRoleGrant

@@ -193,6 +193,130 @@ def test_history_pagination_and_scope_parent_binding(api):
     assert a.client.get(a.base.replace(str(a.s.rid),str(uuid4()))+'/'+c['id'],base_url=ORIGIN).status_code==404
 
 
+def test_global_overview_uses_existing_results_and_inventory_scope(api, monkeypatch):
+    a = api
+    url = '/api/v1/monitoring/overview'
+
+    def overview(query=''):
+        response = a.client.get(url + query, base_url=ORIGIN)
+        assert response.status_code == 200, response.json
+        return response.json
+
+    assert a.app.test_client().get(url, base_url=ORIGIN).status_code == 401
+    assert overview()['service']['state'] == 'inactive'
+    with a.s.connect() as other_role:
+        assert sql(other_role, 'SELECT pg_try_advisory_lock(701030114)').scalar_one()
+        assert overview()['service']['state'] == 'inactive'
+    available = create(a)
+    failing = create(a, port=443)
+    disabled = create(a)
+    for check in (available, failing):
+        assert command(a, check).status_code == 200
+
+    def result(owner, check, code):
+        _, run, op = claim(a.s, owner, UUID(check['id']))
+        a.s.call('network_control.start_operation', op=op, i=owner.id, _role=WORKER)
+        a.s.call('monitoring.complete_run', run=run, op=op, i=owner.id, r=uuid4(), code=code,
+                 t=datetime.now(timezone.utc), duration=12, _role=WORKER)
+
+    owner = leader(a.s)
+    for code in ('refused', 'refused', 'refused', 'connected', 'connected'):
+        result(owner, available, code)
+    result(owner, failing, 'timeout')
+    unconfirmed = overview()
+    assert all(row['authorized'] is None for row in unconfirmed['items'])
+    a.app.config['MONITORING_TARGETS'] = {UUID(available['id']): ('lab', '10.42.0.9', 22),
+                                         UUID(disabled['id']): ('lab', '10.42.0.9', 22)}
+    data = overview()
+    assert data['service']['state'] == 'leader_present'
+    assert data['summary'] == dict(total=3, enabled=2, disabled=1, connected=1, failed=1, no_results=1)
+    assert overview('?per_page=1&page=2')['summary'] == data['summary']
+    assert [event['after_state'] for event in data['events']] == ['up', 'down']
+    rows = {row['id']: row for row in data['items']}
+    assert rows[available['id']]['authorized'] is True
+    assert rows[available['id']]['effective_state'] == 'up'
+    assert rows[available['id']]['last_result']['duration_ms'] == 12
+    assert rows[failing['id']]['enabled'] and rows[failing['id']]['authorized'] is False
+    assert rows[disabled['id']]['authorized'] is True and rows[disabled['id']]['effective_state'] == 'disabled'
+    owner.connection.close()
+    assert overview()['service']['state'] == 'inactive'
+    monkeypatch.setattr(a.app.extensions['inventory'].access, 'read_scope', lambda _: false())
+    hidden = overview()
+    assert hidden['total'] == 0 and hidden['items'] == [] and hidden['events'] == []
+    assert hidden['summary'] == dict.fromkeys(data['summary'], 0)
+
+
+def test_alerts_use_transitions_and_do_not_treat_missing_evidence_as_down(api, monkeypatch):
+    a = api
+    path = '/api/v1/monitoring/alerts'
+
+    def read(**filters):
+        response = a.client.get(path, base_url=ORIGIN, query_string=filters)
+        assert response.status_code == 200, response.json
+        return response.json
+
+    assert a.app.test_client().get(path, base_url=ORIGIN).status_code == 401
+    outage, old, missing, disabled = (create(a) for _ in range(4))
+    for check in (outage, old, missing, disabled):
+        assert command(a, check).status_code == 200
+    owner = leader(a.s)
+
+    def record(check, code):
+        _, run, op = claim(a.s, owner, UUID(check['id']))
+        a.s.call('network_control.start_operation', op=op, i=owner.id, _role=WORKER)
+        a.s.call('monitoring.complete_run', run=run, op=op, i=owner.id, r=uuid4(), code=code,
+                 t=datetime.now(timezone.utc), duration=1, _role=WORKER)
+
+    for _ in range(4):
+        record(outage, 'refused')
+    for _ in range(3):
+        record(disabled, 'refused')
+    enabled = a.request('GET', '/' + disabled['id']).json
+    assert command(a, enabled, 'disable').status_code == 200
+    record(old, 'connected')
+    with a.s.pg.admin.begin() as c:
+        sql(c,"UPDATE monitoring.states SET last_eligible_completed_at=clock_timestamp()-interval '181 seconds' WHERE check_id=:id",id=old['id'])
+
+    active = read()
+    assert active['service']['state'] == 'leader_present'
+    assert {p['check_id']:p['kind'] for p in active['problems']} == {
+        outage['id']: 'outage', old['id']: 'stale', missing['id']: 'no_results',
+    }
+    # Four consecutive failures above produced only the initial transition.
+    assert [e['check_id'] for e in active['events']].count(outage['id']) == 1
+    assert active['total'] == 2   # The disabled check's historical outage remains.
+    assert len(active['resources']) == 1 and active['resources'][0]['id'] == str(a.s.rid)
+
+    owners = read(resource_id=str(uuid4()))
+    assert owners['problems'] == [] and owners['events'] == [] and owners['total'] == 0
+    assert a.client.get(path, base_url=ORIGIN, query_string={'kind':'invalid'}).status_code == 400
+    assert a.client.get(path, base_url=ORIGIN, query_string={'resource_id':'invalid'}).status_code == 400
+
+    for _ in range(3):
+        record(outage, 'connected')
+    recovered = read(resource_id=str(a.s.rid))
+    assert [e['after_state'] for e in recovered['events']] == ['up','down','down']
+    assert [e['occurred_at'] for e in recovered['events']] == sorted(
+        (e['occurred_at'] for e in recovered['events']), reverse=True)
+    recovery = recovered['events'][0]
+    assert recovery['ipv4'] == '10.42.0.9' and recovery['port'] == 22
+    assert read(kind='recovery', **{'from': recovery['occurred_at']})['events'] == [recovery]
+    assert read(kind='recovery', to=recovery['occurred_at'])['events'] == []
+    assert read(kind='outage', per_page=1, page=2)['total'] == 2
+
+    # Fresh DOWN evidence is distinct from current availability when the worker stops.
+    for _ in range(3):
+        record(outage, 'timeout')
+    owner.connection.close()
+    stopped = read()
+    assert stopped['service']['state'] == 'inactive'
+    assert {p['kind'] for p in stopped['problems']} == {'stale','no_results'}
+    assert stopped['events'][0]['after_state'] == 'down'
+    monkeypatch.setattr(a.app.extensions['inventory'].access, 'read_scope', lambda _: false())
+    hidden = read()
+    assert hidden['resources'] == hidden['problems'] == hidden['events'] == []
+
+
 def test_scope_is_rechecked_after_function_locks_parent(api,monkeypatch):
     from app.inventory.models import Resource
     import app.monitoring.api as module

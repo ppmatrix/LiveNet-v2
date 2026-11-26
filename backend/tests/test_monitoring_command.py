@@ -48,12 +48,18 @@ def test_configuration_must_be_private_and_keys_unique(tmp_path):
 def test_signals_request_cooperative_stop_and_are_restored(tmp_path,monkeypatch):
     path,value=config(tmp_path);handlers={};restored=[];stops=[]
     monkeypatch.setattr(MonitorSettings,'load',lambda *a:SimpleNamespace(values=value,connect=lambda:None))
+    monkeypatch.setattr('installation.monitoring.binding_for', lambda invocation: {'invocation_id': invocation})
+    monkeypatch.setattr('installation.monitoring.supervisor_ids', lambda: (1234, 1234))
+    monkeypatch.setattr('installation.monitoring.client_for', lambda lease: object())
+    monkeypatch.setenv('INVOCATION_ID', '1' * 32)
     def install(sig,handler):
         if callable(handler):handlers[sig]=handler;return 'old-handler'
         restored.append((sig,handler))
     monkeypatch.setattr('installation.monitoring.signal.signal',install)
     class FakeScheduler:
-        def __init__(self,*a,**k):pass
+        def __init__(self,store,*a,**k):
+            assert store.monitoring_lease is not None and store.monitoring_broker is not None
+            assert store.monitoring_sql_fence
         def signal_stop(self):stops.append(True)
         def run(self):
             handlers[signal.SIGTERM](signal.SIGTERM,None)

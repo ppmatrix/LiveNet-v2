@@ -90,13 +90,15 @@ def init_security(app, session_factory=None):
     app.extensions["security"] = runtime
     access = SessionInventoryAccess(runtime)
     app.register_blueprint(security_bp, url_prefix="/api/v1/auth")
+    from .rbac import bp as rbac_bp
+    app.register_blueprint(rbac_bp)
 
     @app.before_request
     def protect_inventory_writes():
         # Trusted dependency injection used by M1.1 tests is not an HTTP switch.
         installed = app.extensions["inventory"].access
         if ((isinstance(installed, SessionInventoryAccess) or app.config.get("SECURITY_ENABLED") is True)
-                and request.path.startswith(("/api/v1/inventory/", "/api/v1/discovery/"))
+                and request.path.startswith(("/api/v1/inventory/", "/api/v1/discovery/", "/api/v1/admin/"))
                 and request.method not in {"GET", "HEAD", "OPTIONS"}):
             identity = access.resolve_identity()
             if identity is None:
@@ -105,7 +107,7 @@ def init_security(app, session_factory=None):
 
     @app.after_request
     def prevent_auth_caching(response):
-        if request.path.startswith(("/api/v1/auth/", "/api/v1/inventory/", "/api/v1/discovery/")):
+        if request.path.startswith(("/api/v1/auth/", "/api/v1/inventory/", "/api/v1/discovery/", "/api/v1/admin/")):
             response.headers["Cache-Control"] = "no-store"
             response.vary.add("Cookie")
         return response

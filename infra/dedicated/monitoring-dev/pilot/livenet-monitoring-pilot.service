@@ -1,0 +1,29 @@
+[Unit]
+Description=LiveNet DEV Monitoring manual pilot
+After=network.target
+
+[Service]
+Type=exec
+User=livenet-monitoring-dev
+Group=livenet-monitoring-dev
+WorkingDirectory=/opt/livenet/monitoring-pilot/backend
+ExecStart=/usr/bin/env -i PATH=/usr/bin:/bin LC_ALL=C /opt/livenet/monitoring-pilot/.venv/bin/python -B -m installation monitor-pilot --config /etc/livenet/monitoring-pilot/monitoring.json
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictNamespaces=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+PrivateTmp=yes
+InaccessiblePaths=-/etc/livenet/monitoring-admin -/etc/livenet/monitoring-dev
+RestrictAddressFamilies=AF_INET
+SystemCallFilter=~listen accept accept4
+SocketBindDeny=any
+IPAddressDeny=any
+# Candidate values. Pin to the approved database and pilot destination before installation.
+IPAddressAllow=172.29.0.2/32 10.42.0.9/32
+Restart=no
+KillSignal=SIGTERM
+TimeoutStopSec=60s
+SendSIGKILL=no

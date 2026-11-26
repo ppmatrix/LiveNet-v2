@@ -61,7 +61,10 @@ class PostgresStore:
                           dict(s=str(self.statement_ms), l=str(self.lock_ms)))
                 yield c
 
-    def write(self, phase, **params):
+    def write(self, phase, *, publish_admission=None, **params):
+        return self._write(phase, self._sql[phase], publish_admission=publish_admission, **params)
+
+    def _write(self, phase, statement, *, publish_admission=None, **params):
         # This explicit commit boundary also permits injection of a lost COMMIT
         # response without substituting mocks for PostgreSQL integrity tests.
         with self.connect() as c:
@@ -71,7 +74,7 @@ class PostgresStore:
                 c.execute(text("SELECT set_config('statement_timeout',:s,true),set_config('lock_timeout',:l,true),set_config('idle_in_transaction_session_timeout',:s,true)"),
                           dict(s=str(self.statement_ms), l=str(self.lock_ms)))
                 backend_pid = c.execute(text('SELECT pg_backend_pid()')).scalar_one()
-                result = c.execute(text(self._sql[phase]), params).scalar_one()
+                result = c.execute(text(statement), params).scalar_one()
             except BaseException:
                 tx.rollback()
                 raise
@@ -81,7 +84,7 @@ class PostgresStore:
                 # Even a transport error after a successful server COMMIT is
                 # uncertain. The caller must not infer a new right from SELECT.
                 raise CommitUncertain(phase, backend_pid) from exc
-            return result
+            return publish_admission(result, None) if publish_admission is not None else result
 
     def scheduler_snapshot(self, instance):
         with self._transaction(readonly=True) as c:

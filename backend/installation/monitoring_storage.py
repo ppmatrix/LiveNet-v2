@@ -14,7 +14,7 @@ TARGETS=dict(application='d003a01a7230',security='b12c01a7230')
 BASELINE=dict(application='d002a01a7230',security='b12b01a7230')
 WORKER='livenet_monitoring_worker'
 OWNERS=('livenet_monitoring_functions','livenet_network_functions')
-RUNTIME_FUNCTIONS={'_register_instance','create_check','edit_check','set_enabled','read_state','register_instance','reserve_operation','start_operation','close_operation','mark_uncertain','begin_identifier_close','finish_identifier_close','inspect_operation','inspect_identifier','inspect_instance','http_command','check_view'}
+RUNTIME_FUNCTIONS={'_register_instance','create_check','edit_check','set_enabled','read_state','register_instance','reserve_operation','start_operation','close_operation','mark_uncertain','begin_identifier_close','finish_identifier_close','inspect_operation','inspect_identifier','inspect_instance','http_command','check_view','runtime_contract','rollback_clear','identifier_state'}
 WORKER_FUNCTIONS={'_register_instance','register_instance','claim_occurrence','start_operation','complete_run','close_operation','mark_uncertain','read_state','inspect_operation','inspect_instance','scheduler_snapshot','storage_identity','retire_instance','confirm_retired'}
 ADMIN_FUNCTIONS={'recover_abandoned','inspect_recovery'}
 

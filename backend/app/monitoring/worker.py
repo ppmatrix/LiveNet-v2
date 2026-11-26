@@ -41,13 +41,14 @@ class Scheduler:
     UTC, and pool work is bounded by free local slots. No resume/import from runs.
     """
     def __init__(self, store, host_id, *, clock=None, identity_factory=process_identity,
-                 socket_factory=None, select_ready=None, poll_seconds=.25):
+                 socket_factory=None, select_ready=None, poll_seconds=.25, prepare_leader=None):
         if not .05 <= poll_seconds <= 1:raise ValueError('MON_INVALID_POLL')
         self.store, self.host_id = store, UUID(str(host_id))
         self.clock = clock or Clock()
         self.identity_factory = identity_factory
         self.socket_factory, self.select_ready = socket_factory, select_ready
         self.poll_seconds = poll_seconds
+        self.prepare_leader = prepare_leader
         self.state, self.reason = 'STARTING', None
         self.stop = Event()
         self._signal_stop = False
@@ -93,8 +94,10 @@ class Scheduler:
             self.leader.execute(text("SELECT set_config('statement_timeout',:s,false),set_config('lock_timeout',:l,false),set_config('idle_in_transaction_session_timeout',:s,false)"),
                                 dict(s=str(self.store.statement_ms),l=str(self.store.lock_ms)))
             held = self.leader.execute(text('SELECT pg_try_advisory_lock(:k)'),dict(k=LEADER_KEY)).scalar_one()
-            self.leader.commit()
             if not held:raise Blocked('MON_LEADER_EXISTS')
+            if self.prepare_leader is not None:
+                self.prepare_leader(self.leader)
+            self.leader.commit()
             identity = self.identity_factory()
             backend = self.leader.execute(text('SELECT pg_backend_pid()')).scalar_one()
             self.epoch = self.leader.execute(text("SELECT network_control.register_instance(:id,'monitoring',:host,:boot,:pid,:ticks)"),

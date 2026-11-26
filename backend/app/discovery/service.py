@@ -36,13 +36,14 @@ class Repository:
                 if key is not None:session.execute(text('SELECT pg_catalog.pg_advisory_xact_lock(:key)'),{'key':key})
                 yield session
 
-    def enqueue(self,policy,target,identity,*,lease=None):
+    def enqueue(self,policy,target,identity,*,lease=None,ports=...):
         addresses=policy.targets(target)
+        snapshot=policy.job_snapshot(ports)
         with self.transaction(ADMISSION_KEY) as session:
             if lease is not None:self.ensure_lease(session,lease)
             active=session.scalar(select(func.count()).select_from(Job).where(Job.status.in_(ACTIVE)))
             if active>=policy.max_jobs:raise Problem(409,'discovery_busy')
-            job=Job(id=uuid4(),actor_id=identity.actor_id,target=target.strip(),policy=policy.snapshot(),status='queued',
+            job=Job(id=uuid4(),actor_id=identity.actor_id,target=target.strip(),policy=snapshot,status='queued',
                 total=len(addresses),processed=0,created_at=now(),finished_at=None)
             session.add(job)
             record_audit_event(session,actor_type=identity.actor_type,actor_id=identity.actor_id,action='discovery.job.started',
@@ -62,7 +63,8 @@ class Repository:
         with self.transaction() as session:
             self.ensure_lease(session,lease)
             job=session.get(Job,identifier)
-            if job is None or job.status!='queued' or job.processed!=0 or job.policy!=policy.snapshot():
+            expected=policy.snapshot() if hasattr(policy,'snapshot') else policy
+            if job is None or job.status!='queued' or job.processed!=0 or job.policy!=expected:
                 raise JournalError('state_inconsistent')
 
     def observation_count(self,session,identifier):

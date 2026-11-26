@@ -30,7 +30,13 @@ def configuration(tmp_path):
     return path,value
 
 
-def test_login_and_inventory_persist_between_app_instances_without_machine_credentials(tmp_path):
+@pytest.fixture
+def offline_network_mode(monkeypatch):
+    # These tests exercise the HTTP/SPA wiring without a PostgreSQL server.
+    monkeypatch.setattr('installation.network_runtime.select_mode', lambda *args, **kwargs: ('legacy', False))
+
+
+def test_login_and_inventory_persist_between_app_instances_without_machine_credentials(tmp_path, offline_network_mode):
     path,_=configuration(tmp_path);store=OfflineStore()
     user=LocalUser(id=uuid4(),login='operator',password_hash=hash_password('constructed-password-for-tests'),status='active')
     store.users[user.id]=user
@@ -59,12 +65,18 @@ def test_login_and_inventory_persist_between_app_instances_without_machine_crede
     assert 'constructed-password' not in response.get_data(as_text=True)
 
 
-def test_generic_origin_and_direct_https_transport_guards(tmp_path):
+def test_generic_origin_and_direct_https_transport_guards(tmp_path, offline_network_mode):
     path,_=configuration(tmp_path);client=create_standard_app(path).test_client()
     assert client.get('/api/v1/auth/csrf',base_url='http://product.test:9443').status_code==403
     assert client.get('/api/v1/auth/csrf',base_url='https://other.test:9443').status_code==403
     assert client.get('/api/v1/auth/csrf',base_url='https://product.test:9443',headers={'X-Forwarded-Proto':'https'}).status_code==403
     assert client.get('/login',base_url='https://product.test:9443').status_code==200
+    response=client.get('/monitoring',base_url='https://product.test:9443')
+    assert response.status_code==200 and b'Existing frontend fixture' in response.data
+    response=client.get('/alerts',base_url='https://product.test:9443')
+    assert response.status_code==200 and b'Existing frontend fixture' in response.data
+    response=client.get('/admin',base_url='https://product.test:9443')
+    assert response.status_code==200 and b'Existing frontend fixture' in response.data
 
 
 @pytest.mark.parametrize('fault',['same_roles','production_plaintext','inline_secret'])

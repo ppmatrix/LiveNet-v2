@@ -15,6 +15,7 @@ class Coordinator:
         self.state, self.reason = 'STARTING', 'initializing'
         self.lease = None
         self.grants = set()
+        self.grant_policies = {}
         self.cancel = Event()
         self.stop = Event()
         self.active_attempt = None
@@ -31,6 +32,7 @@ class Coordinator:
         with self.lock:
             self.state, self.reason = 'BLOCKED', reason
             self.grants.clear()
+            self.grant_policies.clear()
 
     def initialize(self, lease):
         with self.lock:
@@ -52,15 +54,23 @@ class Coordinator:
         if self.state != 'READY' or self.cancel.is_set() or self.stop.is_set() or self.lease is None:
             raise Problem(503, 'discovery_not_ready')
 
-    def submit(self, target, identity):
+    def prune_grants(self):
+        self.repository.prune_grants(self.grants,self.lease)
+        for identifier in tuple(self.grant_policies):
+            if identifier not in self.grants:
+                self.grant_policies.pop(identifier)
+
+    def submit(self, target, identity, *, ports=...):
         with self.lock:
             self.require_ready()
             self.policy.targets(target)  # Validation failure is not persistence uncertainty.
+            snapshot = self.policy.job_snapshot(ports)
             try:
-                self.repository.prune_grants(self.grants,self.lease)
-                result = self.repository.enqueue(self.policy, target, identity, lease=self.lease)
+                self.prune_grants()
+                result = self.repository.enqueue(self.policy, target, identity, lease=self.lease, ports=ports)
                 # Independent read confirms the durable row before publication.
-                self.repository.confirm_admission(UUID(result['id']), self.policy, self.lease)
+                self.repository.confirm_admission(UUID(result['id']), snapshot, self.lease)
+                self.grant_policies[UUID(result['id'])] = hashlib.sha256(json.dumps(snapshot,sort_keys=True).encode()).hexdigest()
                 self.grants.add(UUID(result['id']))
                 return result
             except Problem:
@@ -69,17 +79,22 @@ class Coordinator:
                 self.block()
                 raise
 
-    def begin_attempt(self, identifier):
+    def begin_attempt(self, identifier, policy_snapshot=None):
         self.require_ready()
         if identifier not in self.grants:
             self.block('state_inconsistent')
             raise Problem(503, 'discovery_not_ready')
+        digest=hashlib.sha256(json.dumps(self.policy.snapshot() if policy_snapshot is None else policy_snapshot,sort_keys=True).encode()).hexdigest()
+        if self.grant_policies.get(identifier)!=digest:
+            self.block('state_inconsistent')
+            raise JournalError('policy_authorization_changed')
         # Consume before the claim; a failed claim never restores this grant.
         self.grants.remove(identifier)
+        self.grant_policies.pop(identifier)
         if self.journal.read('attempt') is not None:
             raise JournalError('recovery_required')
         self.active_attempt=self.journal.write('attempt', job_id=str(identifier),
-                           policy_sha256=hashlib.sha256(json.dumps(self.policy.snapshot(),sort_keys=True).encode()).hexdigest())
+                           policy_sha256=digest)
 
     def network_allowed(self,identifier):
         if self.cancel.is_set() or self.stop.is_set() or self.state!='READY':return False

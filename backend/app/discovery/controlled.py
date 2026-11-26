@@ -1,9 +1,7 @@
-"""Isolated opt-in Discovery adapter; never selected by routes/installation.
-
-Uses the original Worker claim/journal/observation pipeline unchanged. New
-configuration and controller credentials must be prepared in a separate cutover.
-"""
+"""Discovery adapter selected explicitly for the shared PostgreSQL controller."""
 import errno
+import hashlib
+import json
 import re
 import select
 import socket
@@ -115,7 +113,9 @@ class ControlledProbe:
             if not self.coordinator.network_allowed(job_id):raise JournalError('network_authorization_missing')
             with self.repository.transaction() as session:
                 job = session.get(Job,job_id)
-                if (job is None or job.status!='running' or job.policy!=policy.snapshot()
+                if (job is None or job.status!='running'
+                        or self.coordinator.policy.for_job(job.policy).snapshot()!=policy.snapshot()
+                        or hashlib.sha256(json.dumps(job.policy,sort_keys=True).encode()).hexdigest()!=record['policy_sha256']
                         or ip not in policy.targets(job.target)):
                     raise JournalError('network_authorization_missing')
             evidence = []
@@ -126,7 +126,10 @@ class ControlledProbe:
                 authority = _AttemptAuthority(self.coordinator,job_id,endpoint,cancelled,self.guard)
                 permit = self.controller.reserve_discovery(job_id,endpoint,authority,
                                           timeout_ms=max(1,int(policy.target_timeout*1000)))
-                if permit is None:raise JournalError('network_capacity_unavailable')
+                if permit is None:
+                    # A refused reservation is local contention, not a TCP response.
+                    evidence.append(dict(port=port,result='local_error',code='NETWORK_CAPACITY_UNAVAILABLE'))
+                    continue
                 handle = DiscoverySocket(cancelled,deadline,socket_factory=self.socket_factory,
                                          select_ready=self.select_ready)
                 result = self.controller.execute(permit,lambda:handle)

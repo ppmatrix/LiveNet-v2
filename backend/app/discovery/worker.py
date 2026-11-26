@@ -54,6 +54,10 @@ class Worker:
         self.leader_connection = self.leader_factory()
         if not self.leader_connection.execute(text('SELECT pg_catalog.pg_try_advisory_lock(:key)'),dict(key=LEADER_KEY)).scalar_one():
             raise JournalError('leadership_unavailable')
+        if not self.common_transport and self.leader_connection.execute(text(
+            "SELECT to_regnamespace('network_control') IS NOT NULL OR to_regnamespace('monitoring') IS NOT NULL"
+        )).scalar_one():
+            raise JournalError('network_control_required')
         self.leader_connection.rollback()
         self.coordinator.initialize(self.guard())
 
@@ -87,7 +91,7 @@ class Worker:
             self.guard()
             with self.coordinator.lock:
                 self.coordinator.require_ready()
-                self.repository.prune_grants(self.coordinator.grants,self.coordinator.lease)
+                self.coordinator.prune_grants()
                 with self.repository.transaction(ADMISSION_KEY) as session:
                     self.repository.ensure_lease(session,self.coordinator.lease)
                     jobs=list(session.scalars(select(Job).where(Job.status.in_(ACTIVE))
@@ -95,12 +99,14 @@ class Worker:
                     if not jobs:return False
                     if any(j.status!='queued' for j in jobs):raise JournalError('state_inconsistent')
                     job=jobs[0];identifier=job.id
-                    self.coordinator.begin_attempt(identifier)
-                    if job.policy!=self.policy.snapshot():
+                    self.coordinator.begin_attempt(identifier, job.policy)
+                    try:effective_policy=self.policy.for_job(job.policy)
+                    except ValueError:effective_policy=None
+                    if effective_policy is None:
                         self.repository.transition(session,job,'interrupted','policy_changed')
                         changed=True
                     else:
-                        addresses=self.policy.targets(job.target)
+                        addresses=effective_policy.targets(job.target)
                         audit_id=self.repository.transition(session,job,'running','attempt_admitted')
                         changed=False
                 if changed:
@@ -116,7 +122,7 @@ class Worker:
 
             def attempt(ip):
                 if cancelled():return None
-                return self.probe(ip,self.policy,cancelled,deadline=deadline)
+                return self.probe(ip,effective_policy,cancelled,deadline=deadline)
 
             while True:
                 self.guard()

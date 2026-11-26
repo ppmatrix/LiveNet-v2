@@ -53,6 +53,32 @@ class Policy:
         if self.network_namespace is not None:value['network_namespace']=self.network_namespace
         return value
 
+    def for_ports(self, ports):
+        selected = self.from_mapping(dict(self.snapshot(), ports=ports))
+        if not set(selected.ports).issubset(self.ports):
+            raise ValueError('Portas fora da configuração Discovery autorizada.')
+        return selected
+
+    def job_snapshot(self, ports=...):
+        if ports is ...:
+            return self.snapshot()  # Existing clients and historical snapshots.
+        value = self.for_ports(ports).snapshot()
+        value['global_policy'] = self.snapshot()
+        return value
+
+    def for_job(self, snapshot):
+        if snapshot == self.snapshot():
+            return self
+        if not isinstance(snapshot, dict):
+            raise ValueError('Policy do job inválida.')
+        value = dict(snapshot)
+        if value.pop('global_policy', None) != self.snapshot():
+            raise ValueError('Configuração global do job alterada.')
+        selected = self.for_ports(value.get('ports'))
+        if value != selected.snapshot():
+            raise ValueError('Policy do job inválida.')
+        return selected
+
     def targets(self, value):
         if not isinstance(value,str) or len(value)>80:raise ValueError('Indique um CIDR IPv4 ou intervalo início-fim.')
         value=value.strip()

@@ -97,12 +97,27 @@ def main(argv=None):
             command.add_argument('--resource-name')
     monitor=commands.add_parser('monitor-serve',help='Independent opt-in Monitoring process; never starts with HTTPS')
     monitor.add_argument('--config',required=True)
+    pilot=commands.add_parser('monitor-pilot',help='Run Monitoring DEV independently of HTTPS with controlled Discovery')
+    pilot.add_argument('--config',required=True)
+    bootstrap=commands.add_parser('bootstrap-security-admin',help='One-use offline first security administrator; never starts services')
+    bootstrap.add_argument('--config',required=True)
+    bootstrap.add_argument('--authority-file',required=True)
+    bootstrap.add_argument('--authority-sha256',required=True)
+    bootstrap.add_argument('--confirm-first-security-admin',action='store_true',required=True)
+    bootstrap.add_argument('--reconcile',action='store_true',help='Observe/reconcile a pending attempt without repeating account creation')
     args=parser.parse_args(argv)
     logging.getLogger('sqlalchemy.engine').setLevel(logging.WARNING)
     try:
         if args.command=='monitor-serve':
             from installation.monitoring import monitor_serve
             return monitor_serve(args.config)
+        if args.command=='monitor-pilot':
+            from installation.monitoring_pilot import monitor_pilot
+            return monitor_pilot(args.config)
+        if args.command=='bootstrap-security-admin':
+            from installation.security_bootstrap import bootstrap
+            result=bootstrap(args.config,args.authority_file,args.authority_sha256,reconcile=args.reconcile)
+            print(json.dumps(result,sort_keys=True));return 0
         if args.command=='init-config':result=init_config(args)
         else:
             settings=Settings.load(args.config)
