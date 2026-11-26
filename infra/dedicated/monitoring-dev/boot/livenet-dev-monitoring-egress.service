@@ -1,0 +1,12 @@
+[Unit]
+Description=LiveNet DEV Monitoring egress boundary
+After=local-fs.target nftables.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/livenet/monitoring-pilot/backend
+ExecStart=/opt/livenet/monitoring-pilot/.venv/bin/python -I -B -c "import sys,runpy; sys.path.insert(0,'/opt/livenet/monitoring-pilot/backend'); runpy.run_module('installation.dev_boot',run_name='__main__')" restore-egress /etc/livenet/monitoring-pilot/egress.nft
+CapabilityBoundingSet=CAP_NET_ADMIN
+NoNewPrivileges=yes
+TimeoutStartSec=20s

@@ -1,0 +1,12 @@
+[Unit]
+Description=LiveNet DEV PostgreSQL container
+BindsTo=docker.service
+After=docker.service
+StartLimitIntervalSec=300
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/docker start livenetv2-dev09b-querytrial-db-1
+TimeoutStartSec=30s

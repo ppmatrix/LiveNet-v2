@@ -1,0 +1,34 @@
+[Unit]
+Description=LiveNet DEV HTTPS and controlled Discovery
+BindsTo=livenet-dev-postgres.service
+Wants=network-online.target
+After=network-online.target livenet-dev-postgres.service
+StartLimitIntervalSec=300
+StartLimitBurst=3
+
+[Service]
+Type=exec
+User=paulo
+Group=paulo
+WorkingDirectory=/opt/livenet/monitoring-pilot/backend
+Environment=LIVENET_DISCOVERY_CONFIG=/home/paulo/.local/state/livenet-v2-standard-dev/sec-rbac-02-20261120T154808Z/config/discovery.json
+Environment=LIVENET_NETWORK_CONFIG=/home/paulo/.local/state/livenet-v2-standard-dev/sec-rbac-02-20261120T154808Z/config/network.json
+Environment=LIVENET_MONITORING_TARGETS=/etc/livenet/monitoring-pilot/targets.json
+EnvironmentFile=-/etc/livenet/monitoring-pilot/web-release.env
+ExecStartPre=/opt/livenet/monitoring-pilot/.venv/bin/python -B -m installation.dev_boot prepare-web /home/paulo/.local/state/livenet-v2-standard-dev/sec-rbac-02-20261120T154808Z/config/installation-monitoring-overview.json ${LIVENET_NETWORK_CONFIG}
+ExecStart=/opt/livenet/monitoring-pilot/.venv/bin/python -B -m installation serve --config /home/paulo/.local/state/livenet-v2-standard-dev/sec-rbac-02-20261120T154808Z/config/installation-monitoring-overview.json
+ExecStartPost=/opt/livenet/monitoring-pilot/.venv/bin/python -B -m installation.dev_boot web-ready /home/paulo/.local/state/livenet-v2-standard-dev/sec-rbac-02-20261120T154808Z/config/installation-monitoring-overview.json ${LIVENET_NETWORK_CONFIG} ${MAINPID}
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=full
+Restart=on-failure
+RestartSec=10s
+RestartPreventExitStatus=78
+KillSignal=SIGTERM
+TimeoutStartSec=110s
+TimeoutStopSec=60s
+SendSIGKILL=no
+
+[Install]
+WantedBy=multi-user.target

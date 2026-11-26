@@ -1,0 +1,38 @@
+[Unit]
+Description=LiveNet DEV Monitoring
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=60s
+StartLimitBurst=3
+
+[Service]
+Type=exec
+User=livenet-monitoring-dev
+Group=livenet-monitoring-dev
+WorkingDirectory=/opt/livenet/monitoring-pilot/backend
+ExecStart=/usr/bin/env -i PATH=/usr/bin:/bin LC_ALL=C /opt/livenet/monitoring-pilot/.venv/bin/python -B -m installation monitor-pilot --config /etc/livenet/monitoring-pilot/monitoring.json
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictNamespaces=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+PrivateTmp=yes
+InaccessiblePaths=-/etc/livenet/monitoring-admin -/etc/livenet/monitoring-dev
+RestrictAddressFamilies=AF_INET
+SystemCallFilter=~listen accept accept4
+SocketBindDeny=any
+IPAddressDeny=any
+IPAddressAllow=172.29.0.2/32 10.10.77.160/32
+RuntimeMaxSec=infinity
+Restart=on-failure
+RestartSec=5s
+# The entrypoint returns 78 on an unconfirmed start, admission or shutdown.
+RestartPreventExitStatus=78
+KillSignal=SIGTERM
+TimeoutStopSec=60s
+SendSIGKILL=no
+
+[Install]
+WantedBy=multi-user.target

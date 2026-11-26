@@ -1,0 +1,12 @@
+table inet livenet_monitoring_dev_egress {
+	chain output {
+		type filter hook output priority filter - 10; policy accept;
+		meta skuid 898 counter jump worker
+	}
+
+	chain worker {
+		oifname "br-e36a2b6e0b62" ip saddr 172.29.0.1 ip daddr 172.29.0.2 tcp dport 5432 ct direction original ct original ip daddr 172.29.0.2 ct original proto-dst 5432 counter accept
+		oifname "eth0" ip saddr 10.10.77.229 ip daddr 10.10.77.160 tcp dport 443 ct direction original ct original ip daddr 10.10.77.160 ct original proto-dst 443 counter accept
+		counter drop
+	}
+}
