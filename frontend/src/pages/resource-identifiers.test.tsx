@@ -137,4 +137,17 @@ describe('Identificadores manuais',()=>{
     await userEvent.click(screen.getByRole('button',{name:'Confirmo a coexistência neste namespace'}));
     await waitFor(()=>expect(writes).toBe(2));
   });
+  it('mostra associação aberta mas bloqueada por C1 e permite concluir depois',async()=>{
+    let writes=0;
+    http((_url,options)=>{
+      if(options.method==='POST'){writes++;return json({identifier:{...item,state:'closed',valid_until:'2026-11-19T11:00:00Z'},resource_row_version:2,changed:true});}
+      return json(page([{...item,network_admission:'closing'}]));
+    });
+    renderApp('/inventory/'+resource.id);
+    expect(await screen.findByText('Encerramento pendente: admissões bloqueadas.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button',{name:'Concluir encerramento 10.42.0.1'}));
+    await userEvent.click(screen.getByRole('button',{name:'Confirmar encerramento'}));
+    await waitFor(()=>expect(writes).toBe(1));
+  });
+
 });

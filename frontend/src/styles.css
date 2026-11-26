@@ -88,7 +88,19 @@ input:disabled { background: #f3f5f4; }
 .filters .page-size { min-width: 100px; margin-left: auto; }
 .filters label { font-size: .72rem; }
 .filters select { font-size: .85rem; min-height: 40px; padding: 8px 30px 8px 10px; }
+.alerts-filters button { align-self: end; }
 .table-scroll { overflow-x: auto; }
+.monitoring-status, .monitoring-summary { margin-bottom: 20px; }
+.monitoring-status p { margin: 0; }
+.monitoring-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 12px; }
+.monitoring-summary > div { margin: 0; padding: 14px 18px; }
+.monitoring-summary dd { font-size: 1.5rem; font-weight: 600; line-height: 1.3; }
+.monitoring-events { margin-top: 20px; }
+.monitoring-events ul { margin: 0; padding-left: 20px; }
+.monitoring-events li + li { margin-top: 8px; }
+.admin-services { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 16px; }
+.admin-services > div { margin-bottom: 0; }
+.admin-services + p { margin-top: 16px; }
 table { border-collapse: collapse; width: 100%; text-align: left; }
 th { color: #5a706e; font-size: .68rem; letter-spacing: .05em; text-transform: uppercase; font-weight: 650; background: #fafbf9; }
 th, td { padding: 18px 24px; border-bottom: 1px solid #e8ede8; }

@@ -51,8 +51,8 @@ export function ResourceIdentifiersSection({resourceId,archived,resourceRefreshi
       <thead><tr><th>IPv4</th><th>Namespace</th><th>Proveniência</th><th>Validade</th><th>Ação</th></tr></thead>
       <tbody>{data.items.map(item=><tr key={item.id}><td>{item.normalized_value}{item.identifier_value!==item.normalized_value&&<p>Original: {item.identifier_value}</p>}</td>
         <td>{item.namespace??'Sem contexto declarado'}</td><td>{item.source_type==='manual'?'Declaração manual':item.source_type}</td>
-        <td>{formatDate(item.valid_from)} — {item.valid_until?formatDate(item.valid_until):'Em aberto'}</td>
-        <td>{editor&&item.source_type==='manual'&&item.state==='active'&&<button type="button" className="button button-secondary" disabled={pending||uncertain||resourceRefreshing} onClick={()=>setClosing(item)}>Encerrar {item.normalized_value}</button>}</td></tr>)}</tbody>
+        <td>{formatDate(item.valid_from)} — {item.valid_until?formatDate(item.valid_until):'Em aberto'}{item.network_admission==='closing'&&<p>Encerramento pendente: admissões bloqueadas.</p>}</td>
+        <td>{editor&&item.source_type==='manual'&&item.state==='active'&&<button type="button" className="button button-secondary" disabled={pending||uncertain||resourceRefreshing} onClick={()=>setClosing(item)}>{item.network_admission==='closing'?'Concluir encerramento':'Encerrar'} {item.normalized_value}</button>}</td></tr>)}</tbody>
     </table></div>}
     <div className="pagination"><p>Página {data.page} · {data.total} identificadores</p><div>
       <button type="button" className="button button-secondary" disabled={pending||data.page<=1} onClick={()=>setPage(page-1)}>Identificadores anteriores</button>

@@ -3,7 +3,7 @@ import { getCsrf } from './auth';
 
 export interface Identifier {
   id:string; resource_id:string; identifier_value:string; normalized_value:string; namespace:string|null;
-  source_type:string; source_instance:string|null; state:'active'|'closed'; valid_from:string; valid_until:string|null;
+  source_type:string; source_instance:string|null; state:'active'|'closed'; valid_from:string; valid_until:string|null; network_admission?:'open'|'closing'|'closed';
 }
 export interface IdentifierPage { items:Identifier[];total:number;page:number;per_page:number;resource_row_version:number }
 export interface IdentifierResult { identifier:Identifier;resource_row_version:number;changed:boolean }
@@ -12,6 +12,7 @@ function identifier(data:unknown,rid:string):Identifier {
   if(!isRecord(data)||data.resource_id!==rid||!['id','identifier_value','normalized_value','source_type','valid_from'].every(k=>typeof data[k]==='string'&&data[k]!==''))return invalidResponse();
   if(!(data.namespace===null||typeof data.namespace==='string')||!(data.source_instance===null||typeof data.source_instance==='string')
     ||!['active','closed'].includes(String(data.state))||!(data.valid_until===null||typeof data.valid_until==='string'))return invalidResponse();
+  if(data.network_admission!==undefined&&!['open','closing','closed'].includes(String(data.network_admission)))return invalidResponse();
   return data as unknown as Identifier;
 }
 function version(value:unknown):value is number {return Number.isSafeInteger(value)&&Number(value)>0;}

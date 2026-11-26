@@ -1,9 +1,10 @@
-import { useCallback,useRef,useState } from 'react';
+import { useCallback,useEffect,useRef,useState } from 'react';
+import { useLocation } from 'react-router';
 import { useSession } from '../auth/SessionProvider';
 import { ApiError,errorMessage } from '../api/client';
 import { useRemote } from '../api/useRemote';
 import { getChecks,getCheck,getHistory,command } from '../api/monitoring';
-import type { Check,Page } from '../api/monitoring';
+import type { Check,CheckPage } from '../api/monitoring';
 import { getIdentifiers } from '../api/identifiers';
 import type { Identifier } from '../api/identifiers';
 import { ErrorNotice,Loading } from './Feedback';
@@ -19,7 +20,12 @@ export function ResourceAvailabilitySection(props:{resourceId:string;archived:bo
 }
 
 function Availability({resourceId,archived,resourceRefreshing=false,editor,operator}:{resourceId:string;archived:boolean;resourceRefreshing?:boolean;editor:boolean;operator:boolean}){
-  const {expire}=useSession();const [page,setPage]=useState(1);const [snapshot,setSnapshot]=useState<Page<Check>|null>(null);
+  const { hash } = useLocation();
+  const section = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (hash === '#disponibilidade') section.current?.scrollIntoView?.();
+  }, [hash, resourceId]);
+  const {expire}=useSession();const [page,setPage]=useState(1);const [snapshot,setSnapshot]=useState<CheckPage|null>(null);
   const load=useCallback(async(signal:AbortSignal)=>{const data=await getChecks(resourceId,page,signal);if(!signal.aborted)setSnapshot(data);return data;},[resourceId,page]);
   const {result,retry}=useRemote(load);
   const denied=result.status==='error'&&result.error instanceof ApiError&&[401,403,404].includes(result.error.status);
@@ -47,14 +53,23 @@ function Availability({resourceId,archived,resourceRefreshing=false,editor,opera
     catch(e){setError(errorMessage(e));}finally{busy.current=false;setPending(false);}
   }
   function edit(c:Check){setEditing(c);setChosen({id:c.identifier_id,ipv4:c.ipv4,namespace:c.namespace});setDraft({identifier_id:c.identifier_id,namespace:c.namespace,port:String(c.port),interval_seconds:String(c.interval_seconds),timeout_ms:String(c.timeout_ms)});void ids();}
-  return <section className="surface detail-panel attributes-panel" aria-labelledby="availability-title">
+  return <section ref={section} id="disponibilidade" className="surface detail-panel attributes-panel" aria-labelledby="availability-title">
     <h2 id="availability-title">Disponibilidade</h2><p>TCP confirma apenas a disponibilidade da porta, sem comprovar a identidade do equipamento. Criar ou editar não habilita o check.</p>
     {result.status==='loading'&&<Loading label="A carregar disponibilidade…"/>}
     {result.status==='error'&&<ErrorNotice message={errorMessage(result.error)} retry={retry}/>}
+    {data&&<div role="status" aria-label="Serviço Monitoring">
+      {data.service.state==='inactive'?<p>Serviço Monitoring globalmente inativo. Habilitar um check apenas guarda a configuração; não inicia o serviço.</p>
+        :data.service.state==='leader_present'?<p>Liderança Monitoring observada. O estado de cada check indica a sua disponibilidade operacional.</p>
+        :<p>Estado global do serviço Monitoring desconhecido.</p>}
+      {data.service.network_paused&&<p>Operações de rede pausadas pelo controlador comum.</p>}
+      {data.service.observed_at&&<p>Estado do serviço observado em {formatDate(data.service.observed_at)}.</p>}
+      {result.status!=='success'&&<p>Última leitura disponível; o estado atual do serviço não foi confirmado.</p>}
+      <button type="button" className="button button-secondary" disabled={pending||result.status==='loading'} onClick={retry}>Atualizar disponibilidade</button>
+    </div>}
     {data&&<>{!data.items.length?<p>Sem checks configurados.</p>:data.items.map(c=><article key={c.id} aria-label={'Check '+c.ipv4+':'+c.port}>
       <h3>{c.ipv4}:{c.port} · {c.namespace}</h3><p>Intervalo {c.interval_seconds} s · Timeout {c.timeout_ms} ms · {condition[c.operational_condition]}</p>
       <p>Estado confirmado: {c.confirmed_state.toUpperCase()} · Estado efetivo: {c.operational_condition==='disabled'?'Desabilitado':c.operational_condition.startsWith('blocked_')?'Bloqueado':c.freshness==='stale'?'STALE':c.freshness==='clock_uncertain'?'UNKNOWN (relógio incerto)':c.confirmed_state.toUpperCase()}</p>
-      <p>Freshness: {c.freshness} · Última observação: {formatDate(c.last_observation_at)} · Última causa: {cause[String(c.last_result?.technical_code)]??'Sem observação'}</p>
+      <p>Freshness: {c.freshness} · Última verificação: {formatDate(typeof c.last_result?.completed_at==='string'?c.last_result.completed_at:null)} · Última observação válida: {formatDate(c.last_observation_at)} · Última causa: {cause[String(c.last_result?.technical_code)]??'Sem observação'}</p>
       <div className="page-actions">
         <button type="button" className="button button-secondary" onClick={()=>setHistory(c)}>Histórico {c.ipv4}:{c.port}</button>
         {editor&&!archived&&!c.enabled&&<button type="button" className="button button-secondary" disabled={locked} onClick={()=>edit(c)}>Editar {c.ipv4}:{c.port}</button>}

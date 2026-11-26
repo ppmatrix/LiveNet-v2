@@ -147,15 +147,13 @@ describe('inventário e detalhe', () => {
     expect(await screen.findByRole('cell', { name: 'constructor' })).toBeInTheDocument();
   });
 
-  it('as áreas futuras não têm links operacionais', async () => {
+  it('mostra as áreas operacionais e reserva Administração ao administrador', async () => {
     mockHttp();
     renderApp();
     await screen.findByRole('heading', { name: 'Inventário' });
-    for (const label of ['Monitorização', 'Alertas', 'Administração']) {
-      expect(screen.getByText(label)).toBeInTheDocument();
-      expect(screen.queryByRole('link', { name: label })).not.toBeInTheDocument();
-    }
-    expect(screen.getAllByText('Em breve')).toHaveLength(3);
+    expect(screen.getByRole('link', { name: 'Monitorização' })).toHaveAttribute('href', '/monitoring');
+    expect(screen.getByRole('link', { name: 'Alertas e Eventos' })).toHaveAttribute('href', '/alerts');
+    expect(screen.queryByRole('link', { name: 'Administração' })).not.toBeInTheDocument();
   });
 
   it('cancela a consulta anterior quando os filtros mudam', async () => {

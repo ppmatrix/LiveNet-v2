@@ -88,3 +88,53 @@ describe('Disponibilidade Inventory',()=>{
     rendered.rerender(view(other));await waitFor(()=>expect(screen.getByLabelText('Porta TCP')).toHaveValue(22));expect(screen.getByLabelText('Associação IPv4')).toHaveValue('');
   });
 });
+
+describe('MON-FUNC-01 — estado do serviço',()=>{
+  const service={state:'inactive',network_paused:false,observed_at:'2026-11-20T15:00:00Z'};
+  it('mostra Monitoring inativo mesmo sem checks e atualiza apenas por GET',async()=>{
+    const requests:RequestInit[]=[];
+    http((_url,options)=>{requests.push(options);return json({...page(),service});},['inventory_reader','monitoring_reader']);
+    renderApp('/inventory/'+resource.id);
+    expect(await screen.findByText(/Serviço Monitoring globalmente inativo/)).toBeInTheDocument();
+    expect(screen.getByText('Sem checks configurados.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button',{name:'Atualizar disponibilidade'}));
+    await waitFor(()=>expect(requests.length).toBe(2));
+    expect(requests.every(r=>!r.method||r.method==='GET')).toBe(true);
+  });
+  it('check enabled não implica serviço ativo nem cria uma execução',async()=>{
+    let writes=0;
+    http((_url,options)=>{
+      if(options.method==='POST'){writes++;return json({...check,enabled:true,row_version:2});}
+      return json({...page([{...check,enabled:writes>0,operational_condition:writes?'blocked_controller':'disabled'}]),service});
+    },['inventory_editor','monitoring_reader','monitoring_operator']);
+    renderApp('/inventory/'+resource.id);
+    await userEvent.click(await screen.findByRole('button',{name:'Habilitar 10.42.0.9:22'}));
+    expect(await screen.findByRole('button',{name:'Desabilitar 10.42.0.9:22'})).toBeInTheDocument();
+    expect(screen.getByText(/Serviço Monitoring globalmente inativo/)).toBeInTheDocument();
+    expect(writes).toBe(1);
+  });
+  it('distingue presença de líder de READY e mostra pausa de rede',async()=>{
+    http(()=>json({...page([check]),service:{...service,state:'leader_present',network_paused:true}}),['inventory_reader','monitoring_reader']);
+    renderApp('/inventory/'+resource.id);
+    expect(await screen.findByText(/Liderança Monitoring observada/)).toBeInTheDocument();
+    expect(screen.getByText(/Operações de rede pausadas/)).toBeInTheDocument();
+    expect(screen.queryByText(/Serviço Monitoring globalmente inativo/)).not.toBeInTheDocument();
+  });
+  it('API anterior sem observabilidade não prova serviço ativo ou inativo',async()=>{
+    http(()=>json(page([check])),['inventory_reader','monitoring_reader']);
+    renderApp('/inventory/'+resource.id);
+    expect(await screen.findByText(/Estado global do serviço Monitoring desconhecido/)).toBeInTheDocument();
+  });
+  it('resposta de serviço inválida falha sem apresentar disponibilidade inventada',async()=>{
+    http(()=>json({...page([check]),service:{...service,state:'READY'}}),['inventory_reader','monitoring_reader']);
+    renderApp('/inventory/'+resource.id);
+    expect(await screen.findByRole('button',{name:'Tentar novamente'})).toBeInTheDocument();
+    expect(screen.queryByText(/Liderança Monitoring observada/)).not.toBeInTheDocument();
+  });
+  it('mostra última verificação técnica separada da última observação válida',async()=>{
+    http(()=>json({...page([{...check,last_result:{technical_code:'local_error',completed_at:'2026-11-20T14:00:00Z'},last_observation_at:null}]),service}),['inventory_reader','monitoring_reader']);
+    renderApp('/inventory/'+resource.id);
+    expect(await screen.findByText(/Última verificação:.*20/)).toHaveTextContent('Última observação válida: Não disponível');
+    expect(screen.getByText(/Última causa: Erro local/)).toBeInTheDocument();
+  });
+});

@@ -3,6 +3,9 @@ import { DiscoveryPage,DiscoveryJobPage,DiscoveryCandidatePage } from './pages/D
 import { RequireSession } from './auth/RequireSession';
 import { AppLayout } from './layout/AppLayout';
 import { LoginPage } from './pages/LoginPage';
+import { MonitoringPage } from './pages/MonitoringPage';
+import { AlertsPage } from './pages/AlertsPage';
+import { AdministrationPage } from './pages/AdministrationPage';
 import { ResourceDetailPage } from './pages/ResourceDetailPage';
 import { ResourcesPage } from './pages/ResourcesPage';
 import { ResourceCreatePage, ResourceEditPage } from './pages/ResourceFormPage';
@@ -16,6 +19,9 @@ export function App() {
         <Route path="/discovery" element={<DiscoveryPage />} />
         <Route path="/discovery/jobs/:jobId" element={<DiscoveryJobPage />} />
         <Route path="/discovery/candidates/:candidateId" element={<DiscoveryCandidatePage />} />
+        <Route path="/monitoring" element={<MonitoringPage />} />
+        <Route path="/alerts" element={<AlertsPage />} />
+        <Route path="/admin" element={<AdministrationPage />} />
         <Route path="/inventory" element={<ResourcesPage />} />
         <Route path="/inventory/new" element={<ResourceCreatePage />} />
         <Route path="/inventory/:resourceId/edit" element={<ResourceEditPage />} />
