@@ -1,0 +1,10 @@
+backend/installation/alembic/env.py
+backend/installation/rbac_contract.py
+backend/installation/rbac_upgrade.py
+backend/installation/security_versions/b12c01a7230_monitoring_roles.py
+backend/installation/security_versions/b12d01a7230_rbac_administration.py
+backend/installation/security_versions/b12e01a7230_rbac_operational_self_grant.py
+backend/installation/sql/sec_rbac_01_v1.sql
+backend/installation/sql/sec_rbac_operational_self_grant.sql
+backend/migrations/dev09b_prerequisites.py
+backend/security_migrations/versions/b12b01a7230_create_security.py

@@ -1,5 +1,6 @@
 """SEC-RBAC-01 uses disposable PostgreSQL/Unix sockets and real auth/transactions."""
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
@@ -8,6 +9,7 @@ import os
 import pytest
 from alembic import command
 from sqlalchemy import create_engine,text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.engine import URL
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import NullPool
@@ -18,6 +20,8 @@ from test_monitoring_storage import pg,store,sql,leader
 from test_security_api import password_hash,csrf,ORIGIN
 from test_discovery import prohibit_real_detection_sockets
 from installation import STANDARD_ATTR
+from installation.rbac_contract import RBAC_SELF_GRANT_REVISION
+from installation.rbac_upgrade import upgrade
 from installation.runner import locked,script_config,StandardScope
 
 
@@ -38,8 +42,21 @@ def migrated(pg):
     return pg
 
 
+@pytest.fixture(scope='module')
+def migrated_policy(migrated):
+    signature = 'security.change_user_role(uuid,uuid,text,text,text)'
+    metadata = "SELECT oid, proowner, proacl, prosecdef, proconfig FROM pg_proc WHERE oid=CAST(:signature AS regprocedure)"
+    with migrated.admin.connect() as c:
+        before = sql(c, metadata, signature=signature).one()
+    settings = replace(migrated.settings, values=dict(migrated.settings.values, environment='DEV'))
+    assert upgrade(settings)['revisions']['security'] == RBAC_SELF_GRANT_REVISION
+    with migrated.admin.connect() as c:
+        assert sql(c, metadata, signature=signature).one() == before
+    return migrated
+
+
 @pytest.fixture
-def api(migrated,store,password_hash):
+def api(migrated_policy,store,password_hash):
     s=store;admin=uuid4()
     with s.pg.admin.begin() as c:
         sql(c,'TRUNCATE security.login_throttles')
@@ -198,12 +215,50 @@ def test_versions_payload_limits_and_unknown_targets(api):
     assert len(audit(a))==1
 
 
-def test_self_elevation_is_denied_but_last_admin_removal_is_distinct(api):
-    a=api;r=a.request(target=a.admin)
-    self_grant=a.request('PUT',target=a.admin,role='inventory_editor',etag=r.headers['ETag'])
-    assert self_grant.status_code==403 and self_grant.json['error']['code']=='self_elevation_forbidden'
-    last=a.request('DELETE',target=a.admin,role='security_admin',etag=r.headers['ETag'])
-    assert last.status_code==409 and last.json['error']['code']=='last_administrator' and not audit(a)
+def test_active_admin_can_self_grant_all_operational_roles_with_audit(api):
+    a = api
+    operational = ('inventory_reader', 'inventory_editor', 'monitoring_reader',
+                   'monitoring_editor', 'monitoring_operator')
+    ordinary_before = a.request().json
+    current = a.request(target=a.admin)
+    assert current.json['roles'] == [ADMIN_ROLE]
+    for role in operational:
+        current = a.request('PUT', target=a.admin, role=role, etag=current.headers['ETag'])
+        assert current.status_code == 200 and current.json['changed']
+    expected = set(operational) | {ADMIN_ROLE}
+    assert set(current.json['roles']) == expected
+    assert a.request().json == ordinary_before
+    assert set(a.client.get('/api/v1/auth/me', base_url=ORIGIN).json['user']['roles']) == expected
+    assert a.client.get('/api/v1/inventory/resources', base_url=ORIGIN).status_code == 200
+    assert a.client.get('/api/v1/monitoring/overview', base_url=ORIGIN).status_code == 200
+    events = audit(a)
+    assert [event['changes']['role'] for event in events] == list(operational)
+    assert all(event['action'] == 'security.role.granted' and event['actor_id'] == a.admin
+               and event['changes']['user_id'] == str(a.admin) for event in events)
+
+
+@pytest.mark.parametrize('role', ['monitoring_editor', ADMIN_ROLE])
+def test_ordinary_user_cannot_self_grant_through_api_or_sql(api, role):
+    a = api
+    before = a.request()
+    response = a.request('PUT', target=a.s.actor, role=role, etag=before.headers['ETag'],
+                         using=a.login('isolated'))
+    assert response.status_code == 403
+    with a.s.connect() as c, pytest.raises(DBAPIError, match='RBAC_FORBIDDEN'):
+        sql(c, """SELECT security.change_user_role(:actor,:actor,:role,'grant',:revision)""",
+            actor=a.s.actor, role=role, revision=before.json['revision'])
+    assert a.request().json == before.json
+    assert not audit(a)
+
+
+def test_self_grant_of_existing_admin_role_is_noop_and_last_admin_is_protected(api):
+    a = api
+    current = a.request(target=a.admin)
+    same = a.request('PUT', target=a.admin, role=ADMIN_ROLE, etag=current.headers['ETag'])
+    assert same.status_code == 200 and not same.json['changed']
+    last = a.request('DELETE', target=a.admin, role=ADMIN_ROLE, etag=current.headers['ETag'])
+    assert last.status_code == 409 and last.json['error']['code'] == 'last_administrator'
+    assert not audit(a)
 
 
 def test_disabled_admin_does_not_satisfy_last_active_admin_rule(api):
@@ -290,6 +345,7 @@ def test_role_revision_detects_remove_and_regrant_aba(api):
 
 def test_worker_accepts_only_explicitly_supported_additive_security_revision(api,tmp_path,monkeypatch):
     from installation.monitoring import MonitorSettings
+    from installation.network_runtime import verify_contract
     from installation import Refused
     from test_monitoring_storage import WORKER
     a=api;password=tmp_path/'credential';password.write_text('isolated-only');password.chmod(0o600)
@@ -297,11 +353,15 @@ def test_worker_accepts_only_explicitly_supported_additive_security_revision(api
     settings=MonitorSettings(dict(database=db,worker_role=WORKER,password_file=str(password)))
     monkeypatch.setattr('installation.monitoring.create_engine',lambda *args,**kw:SimpleNamespace(connect=lambda:a.s.connect(WORKER),dispose=lambda:None))
     with settings.connect() as c:assert sql(c,'SELECT current_user').scalar_one()==WORKER
+    with a.s.connect() as c:
+        verify_contract(a.s.pg.settings, c)
     with a.s.pg.admin.begin() as c:sql(c,"UPDATE public.alembic_security_version SET version_num='unsupported_revision'")
     try:
         with pytest.raises(Refused,match='MON_SCHEMA_REQUIRED'):settings.connect()
+        with a.s.connect() as c, pytest.raises(Refused, match='NETWORK_REVISIONS'):
+            verify_contract(a.s.pg.settings, c)
     finally:
-        with a.s.pg.admin.begin() as c:sql(c,"UPDATE public.alembic_security_version SET version_num='b12d01a7230'")
+        with a.s.pg.admin.begin() as c:sql(c,"UPDATE public.alembic_security_version SET version_num=:revision", revision=RBAC_SELF_GRANT_REVISION)
 
 
 def test_administration_unavailable_before_migration_denies_safely(api):
