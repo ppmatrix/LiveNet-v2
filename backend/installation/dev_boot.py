@@ -33,18 +33,22 @@ def nft(*args, source=None):
 
 
 def egress(path, *, restore=False):
-    expected = Path(path).read_text(encoding='ascii').strip()
-    require(expected.startswith(f'table inet {TABLE} {{\n'), 'DEV_EGRESS_REFERENCE')
+    check_egress(Path(path).read_text(encoding='ascii'), TABLE, restore=restore)
+
+
+def check_egress(expected, table, *, restore=False):
+    expected = expected.strip()
+    require(expected.startswith(f'table inet {table} {{\n'), 'DEV_EGRESS_REFERENCE')
     if restore:
         catalog = json.loads(nft('-j', 'list', 'tables'))['nftables']
         require(isinstance(catalog, list) and any('metainfo' in row for row in catalog),
                 'DEV_EGRESS_CATALOG')
         require(all(set(row) in ({'metainfo'}, {'table'}) for row in catalog), 'DEV_EGRESS_CATALOG')
         if not any(row.get('table', {}).get('family') == 'inet'
-                   and row['table'].get('name') == TABLE for row in catalog):
+                   and row['table'].get('name') == table for row in catalog):
             # One exclusive transaction. A concurrently created table makes it fail.
-            nft('-f', '-', source=f'create table inet {TABLE}\n{expected}\n')
-    require(nft('-s', 'list', 'table', 'inet', TABLE).strip() == expected, 'DEV_EGRESS_DIVERGED')
+            nft('-f', '-', source=f'create table inet {table}\n{expected}\n')
+    require(nft('-s', 'list', 'table', 'inet', table).strip() == expected, 'DEV_EGRESS_DIVERGED')
 
 
 def load(config, network):
@@ -88,9 +92,9 @@ def admin_connection(settings):
         yield connection
 
 
-def recover_idle(settings, binding, domain):
+def recover_idle(settings, binding, domain, *, journal_checked=False):
     """Reconcile only dead owners without sessions, outstanding work or journal entries."""
-    journal = journal_for(settings) if domain == 'discovery' else None
+    journal = journal_for(settings) if domain == 'discovery' and not journal_checked else None
     if journal is not None:
         journal.acquire()
     try:

@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "environment": "STAGING",
+  "database": {
+    "host": "127.0.0.1",
+    "port": 5432,
+    "name": "livenet_v2_staging",
+    "system_identifier": "<STAGING_POSTGRES_SID>",
+    "sslmode": "verify-full",
+    "ca_file": "/etc/livenet-staging/tls/postgres-ca.crt"
+  },
+  "roles": {
+    "admin": "livenet_staging_admin",
+    "migrator": "livenet_staging_migrator",
+    "runtime": "livenet_staging_runtime"
+  },
+  "password_files": {
+    "admin": "/etc/livenet-staging/private/admin.password",
+    "migrator": "/etc/livenet-staging/private/migrator.password",
+    "runtime": "/etc/livenet-staging/private/runtime.password"
+  },
+  "state_dir": "/var/lib/livenet-staging/install",
+  "https": {
+    "origin": "https://livenet-staging.ppmatrix.com",
+    "bind": "10.10.77.115",
+    "port": 443,
+    "certificate": "/etc/livenet-staging/tls/server.crt",
+    "key": "/etc/livenet-staging/tls/server.key"
+  },
+  "csrf_key_file": "/etc/livenet-staging/web.csrf",
+  "frontend_dist": "/opt/livenet-staging/frontend/dist"
+}

@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 
 from alembic import command
+from sqlalchemy import text
 from alembic.script import ScriptDirectory
 
 from installation import Refused, STANDARD_ATTR, require
@@ -32,22 +33,40 @@ def migration_config():
     return config
 
 
-def upgrade(settings):
-    require(settings.values['environment'] == 'DEV', 'RBAC_UPGRADE_DEV_ONLY')
+def _upgrade(settings, before, after):
     config = migration_config()
     with locked(settings, 'migrator') as (connection, _):
         with connection.begin() as transaction:
-            require(storage_revisions(connection) == BEFORE, 'RBAC_UPGRADE_WRONG_SOURCE')
+            require(storage_revisions(connection) == before, 'RBAC_UPGRADE_WRONG_SOURCE')
+            if settings.values['environment'] == 'STAGING' and after == AFTER:
+                require(connection.execute(text("""SELECT EXISTS (
+                   SELECT FROM security.local_users u
+                   JOIN security.global_role_grants g ON g.user_id=u.id
+                   JOIN audit.events e ON e.action='security.admin_bootstrap.completed'
+                      AND e.changes->>'user_id'=u.id::text
+                   WHERE u.login='security-admin' AND u.status='active'
+                      AND g.role='security_admin' AND g.scope_type='global' AND g.scope_id IS NULL
+                )""")).scalar_one() is True, 'RBAC_FIRST_ADMIN_REQUIRED')
             scope = StandardScope(connection, transaction, settings, 'security')
             config.attributes.update(connection=connection, standard_chain='security')
             config.attributes[STANDARD_ATTR] = scope
-            command.upgrade(config, RBAC_SELF_GRANT_REVISION)
+            command.upgrade(config, after['security'])
             scope.assert_bound(connection)
-            require(storage_revisions(connection) == AFTER, 'RBAC_UPGRADE_WRONG_RESULT')
+            require(storage_revisions(connection) == after, 'RBAC_UPGRADE_WRONG_RESULT')
         with settings.connect('migrator') as fresh:
             identity(fresh, settings, 'migrator')
-            require(storage_revisions(fresh) == AFTER, 'RBAC_UPGRADE_UNCONFIRMED')
-    return dict(state='CONFIRMED', revisions=AFTER)
+            require(storage_revisions(fresh) == after, 'RBAC_UPGRADE_UNCONFIRMED')
+    return dict(state='CONFIRMED', revisions=after)
+
+
+def upgrade_administration(settings):
+    require(settings.values['environment'] == 'STAGING', 'RBAC_PREPARE_STAGING_ONLY')
+    return _upgrade(settings, dict(BEFORE, security='b12c01a7230'), BEFORE)
+
+
+def upgrade(settings):
+    require(settings.values['environment'] in {'DEV','STAGING'}, 'RBAC_UPGRADE_ENVIRONMENT')
+    return _upgrade(settings, BEFORE, AFTER)
 
 
 def main():

@@ -33,7 +33,10 @@ class NetworkSettings:
             for k,v in items:
                 require(k not in data,'NETWORK_DUPLICATE_KEY');data[k]=v
             return data
-        value=json.loads(_secret(path),object_pairs_hook=pairs)
+        return cls.from_mapping(json.loads(_secret(path),object_pairs_hook=pairs))
+
+    @classmethod
+    def from_mapping(cls, value):
         require(set(value)=={'version','mode','host_id','discovery_namespace'},'NETWORK_CONFIG_FIELDS')
         require(type(value['version']) is int and value['version']==1,'NETWORK_CONFIG_VERSION')
         require(value['mode'] in {'controlled','blocked'},'NETWORK_MODE')

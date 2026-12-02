@@ -1,0 +1,10 @@
+{
+  "network_namespace": "staging",
+  "networks": ["10.10.77.160/32"],
+  "ports": [443],
+  "max_targets": 1,
+  "concurrency": 1,
+  "target_timeout": 3.0,
+  "job_timeout": 15.0,
+  "max_jobs": 1
+}

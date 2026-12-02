@@ -1,4 +1,4 @@
-"""DEV Monitoring worker using the common SQL controller directly."""
+"""Allowlisted Monitoring worker using the common SQL controller directly."""
 from ipaddress import IPv4Address
 import json
 import signal
@@ -20,6 +20,7 @@ def load_config(path):
     config = json.loads(_secret(path), object_pairs_hook=MonitorSettings._pairs)
     require(isinstance(config, dict) and ('allowed_checks' in config) != ('allowed_checks_file' in config),
             'MON_PILOT_CONFIG')
+    shared_targets = 'allowed_checks_file' in config
     try:
         targets = (parse_targets(config.pop('allowed_checks')) if 'allowed_checks' in config
                    else load_targets(config.pop('allowed_checks_file')))
@@ -27,9 +28,12 @@ def load_config(path):
         raise Refused('MON_PILOT_TARGETS_UNAVAILABLE' if isinstance(error, OSError) else
                       'MON_PILOT_CHECKS' if str(error) == 'MON_PILOT_CHECKS' else 'MON_PILOT_CHECK') from None
     settings = MonitorSettings.from_json(json.dumps(config), path)
-    require(settings.values['environment'] == 'DEV', 'MON_PILOT_DEV_ONLY')
+    environment = settings.values['environment']
+    require(environment in {'DEV','STAGING'}, 'MON_PILOT_ENVIRONMENT')
+    require(environment != 'STAGING' or shared_targets, 'MON_PILOT_SHARED_TARGETS_REQUIRED')
     database_address = IPv4Address(settings.values['database']['host'])
-    require(any(database_address in n for n in PRIVATE_NETWORKS), 'MON_PILOT_DATABASE_ADDRESS')
+    require(any(database_address in n for n in PRIVATE_NETWORKS) or
+            (environment == 'STAGING' and database_address.is_loopback), 'MON_PILOT_DATABASE_ADDRESS')
     return settings, {check: Endpoint(*target) for check, target in targets.items()}
 
 

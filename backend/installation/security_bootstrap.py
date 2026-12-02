@@ -55,7 +55,7 @@ def authority(config_file,authority_file,expected_sha256):
     require(isinstance(expected_sha256,str) and re.fullmatch('[0-9a-f]{64}',expected_sha256) and digest==expected_sha256,'BOOTSTRAP_AUTHORITY_DIGEST')
     fields={'version','purpose','operation_id','operation_reference','environment','database','system_identifier','admin_role','uid','host','config_sha256','not_before','expires_at'}
     require(isinstance(approval,dict) and set(approval)==fields and type(approval['version']) is int and approval['version']==1,'BOOTSTRAP_AUTHORITY_FIELDS')
-    require(approval['purpose']==PURPOSE and settings.values['environment']==approval['environment']=='DEV','BOOTSTRAP_DEV_ONLY')
+    require(approval['purpose']==PURPOSE and settings.values['environment']==approval['environment'] and approval['environment'] in {'DEV','STAGING'},'BOOTSTRAP_ENVIRONMENT')
     require(approval['database']==settings.values['database']['name'] and approval['system_identifier']==settings.values['database']['system_identifier'] and approval['system_identifier'] is not None,'BOOTSTRAP_AUTHORITY_DATABASE')
     require(approval['admin_role']==settings.values['roles']['admin'] and type(approval['uid']) is int and approval['uid']==os.getuid()==os.geteuid() and approval['host']==local_host(),'BOOTSTRAP_LOCAL_AUTHORITY')
     require(config_sha==approval['config_sha256'],'BOOTSTRAP_CONFIGURATION_CHANGED')

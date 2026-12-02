@@ -1,0 +1,35 @@
+[Unit]
+Description=LiveNet STAGING allowlisted Monitoring
+BindsTo=livenet-staging-web.service
+After=livenet-staging-web.service
+StartLimitIntervalSec=300
+StartLimitBurst=3
+
+[Service]
+Type=exec
+User=livenet-monitor-staging
+Group=livenet-monitor-staging
+WorkingDirectory=/opt/livenet-staging/backend
+EnvironmentFile=/etc/livenet-staging/services.env
+ExecStartPre=+/opt/livenet-staging/.venv/bin/python -B -m installation.staging --config /etc/livenet-staging/private/installation.json --network-config ${LIVENET_NETWORK_CONFIG} --discovery-config ${LIVENET_DISCOVERY_CONFIG} --targets-file ${LIVENET_MONITORING_TARGETS} --worker-config /etc/livenet-staging/monitoring.json prepare-monitoring
+ExecStart=/opt/livenet-staging/.venv/bin/python -B -m installation monitor-pilot --config /etc/livenet-staging/monitoring.json
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET
+RestrictNamespaces=yes
+SystemCallFilter=~listen accept accept4
+SocketBindDeny=any
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+PrivateTmp=yes
+UMask=0077
+Restart=on-failure
+RestartPreventExitStatus=78
+RestartSec=10
+TimeoutStartSec=55
+TimeoutStopSec=60
+SendSIGKILL=no
+
+[Install]
+WantedBy=multi-user.target
