@@ -3,11 +3,11 @@
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.audit.service import record_audit_event
-from app.inventory.models import Resource
+from app.inventory.models import Resource, ResourceRelation
 
 
 class ResourceConflict(Exception):
@@ -25,12 +25,14 @@ def _scoped_query(scope):
 
 
 def list_resources(session, scope, *, page, per_page,
-                   resource_type=None, administrative_state=None):
+                   resource_type=None, administrative_state=None, name=None):
     query = _scoped_query(scope)
     if resource_type is not None:
         query = query.where(Resource.resource_type == resource_type)
     if administrative_state is not None:
         query = query.where(Resource.administrative_state == administrative_state)
+    if name is not None:
+        query = query.where(func.lower(Resource.display_name) == func.lower(name))
     total = session.scalar(select(func.count()).select_from(query.subquery()))
     items = session.scalars(
         query.order_by(Resource.created_at, Resource.id)
@@ -41,6 +43,29 @@ def list_resources(session, scope, *, page, per_page,
 
 def get_resource(session, scope, resource_id):
     return session.scalar(_scoped_query(scope).where(Resource.id == resource_id))
+
+
+def list_hosts(session, scope, resource_id):
+    relation = ResourceRelation
+    # Keep the target scope independent of the outer query's hosting resource.
+    target_visible = (
+        select(Resource.id).where(scope, Resource.id == resource_id)
+        .correlate(None).exists()
+    )
+    now = func.statement_timestamp()
+    hosts = (
+        _scoped_query(scope)
+        .join(relation, relation.source_resource_id == Resource.id)
+        .where(
+            target_visible,
+            relation.target_resource_id == resource_id,
+            relation.relation_type == "hosts",
+            relation.valid_from <= now,
+            or_(relation.valid_until.is_(None), relation.valid_until > now),
+        )
+        .order_by(Resource.display_name, Resource.id)
+    )
+    return session.scalars(hosts).unique().all()
 
 
 def create_resource(session, data, identity):

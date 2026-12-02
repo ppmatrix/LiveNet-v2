@@ -5,7 +5,7 @@ export interface Check {
   interval_seconds:number;timeout_ms:number;row_version:number;revision:number;enabled:boolean;
   operational_condition:'ready'|'disabled'|'blocked_target'|'blocked_resource'|'blocked_controller';
   confirmed_state:'unknown'|'up'|'down';freshness:'never_observed'|'fresh'|'stale'|'clock_uncertain';
-  last_observation_at:string|null;last_result:Record<string,unknown>|null;
+  last_observation_at:string|null;last_result:Record<string,unknown>|null;effective_state?:EffectiveState;
 }
 export interface Page<T>{items:T[];total:number;page:number;per_page:number}
 export interface MonitoringService {
@@ -63,6 +63,7 @@ function check(d:unknown,rid:string):Check {
     ||!['port','interval_seconds','timeout_ms','row_version','revision'].every(k=>Number.isSafeInteger(d[k])&&Number(d[k])>0)
     ||typeof d.enabled!=='boolean'||!['ready','disabled','blocked_target','blocked_resource','blocked_controller'].includes(String(d.operational_condition))
     ||!['unknown','up','down'].includes(String(d.confirmed_state))||!['never_observed','fresh','stale','clock_uncertain'].includes(String(d.freshness))
+    ||(d.effective_state!==undefined&&!['unknown','up','down','stale','disabled','blocked'].includes(String(d.effective_state)))
     ||!(d.last_observation_at===null||typeof d.last_observation_at==='string')||!(d.last_result===null||isRecord(d.last_result)))return invalidResponse();
   return d as unknown as Check;
 }

@@ -34,6 +34,7 @@ export function parseResource(data: unknown): Resource {
 }
 
 export interface ResourceQuery {
+  name?: string;
   page: number;
   per_page: number;
   resource_type?: string;
@@ -42,6 +43,7 @@ export interface ResourceQuery {
 
 export async function getResources(query: ResourceQuery, signal?: AbortSignal): Promise<ResourcePage> {
   const params = new URLSearchParams({ page: String(query.page), per_page: String(query.per_page) });
+  if (query.name) params.set('name', query.name);
   if (query.resource_type) params.set('resource_type', query.resource_type);
   if (query.administrative_state) params.set('administrative_state', query.administrative_state);
   const data = await request('/inventory/resources', { query: params, signal });
@@ -55,4 +57,10 @@ export async function getResources(query: ResourceQuery, signal?: AbortSignal): 
 
 export async function getResource(id: string, signal?: AbortSignal): Promise<Resource> {
   return parseResource(await request('/inventory/resources/' + encodeURIComponent(id), { signal }));
+}
+
+export async function getResourceHosts(id: string, signal?: AbortSignal): Promise<Resource[]> {
+  const data = await request('/inventory/resources/' + encodeURIComponent(id) + '/hosts', { signal });
+  if (!isRecord(data) || !Array.isArray(data.items)) return invalidResponse();
+  return data.items.map(parseResource);
 }

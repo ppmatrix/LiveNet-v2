@@ -144,7 +144,11 @@ def inspect_identifiers(settings):
         counts=legacy_preflight(connection)
         return dict(state='BLOCKED' if any(counts.values()) else 'COMPATIBLE',counts=counts,read_only=True)
 
+RELATIONS_READ_GRANT = 'GRANT SELECT ON TABLE inventory.resource_relations TO {runtime}'
+RELATIONS_READ_CHECK = "has_table_privilege(:role,'inventory.resource_relations','SELECT')"
+
 RUNTIME_GRANTS=(
+    RELATIONS_READ_GRANT,
     'GRANT USAGE ON SCHEMA inventory,audit,security TO {runtime}',
     'GRANT SELECT,INSERT ON TABLE inventory.resources TO {runtime}',
     'GRANT UPDATE(resource_type,display_name,description,administrative_state,updated_at,row_version) ON TABLE inventory.resources TO {runtime}',
@@ -164,7 +168,7 @@ RUNTIME_GRANTS=(
 ) + IDENTIFIER_GRANTS
 
 
-def grants_state(connection,settings):
+def grants_state(connection,settings,*,include_map=False):
     role=settings.values['roles']['runtime']
     tests={
         'resources_read':"has_table_privilege(:role,'inventory.resources','SELECT')",
@@ -191,7 +195,31 @@ def grants_state(connection,settings):
         'throttle_window':"has_column_privilege(:role,'security.login_throttles','window_started_at','UPDATE')",
         'schemas_usage':"has_schema_privilege(:role,'inventory','USAGE') AND has_schema_privilege(:role,'audit','USAGE') AND has_schema_privilege(:role,'security','USAGE')",
     }
+    if include_map:
+        tests['resource_relations_read'] = RELATIONS_READ_CHECK
     return dict(connection.execute(text('SELECT '+','.join(sql+' AS '+key for key,sql in tests.items())),dict(role=role)).mappings().one())
+
+
+def grant_inventory_map(settings):
+    """Apply only the map's read privilege on an existing functional installation."""
+    from installation.monitoring_storage import storage_revisions
+    from installation.rbac_contract import SECURITY_REVISIONS
+
+    require(not Journal(settings).marker.exists(), 'RECONCILE_PREVIOUS_OPERATION_FIRST')
+    role = settings.values['roles']['runtime']
+    check = text('SELECT ' + RELATIONS_READ_CHECK)
+    with locked(settings, 'admin') as (connection, _):
+        with connection.begin():
+            current = storage_revisions(connection)
+            require(current['application'] == 'd003a01a7230' and
+                    current['security'] in SECURITY_REVISIONS, 'INVENTORY_MAP_WRONG_REVISION')
+            runtime_privileges(connection, settings)
+            name = connection.dialect.identifier_preparer.quote(role)
+            connection.execute(text(RELATIONS_READ_GRANT.format(runtime=name))).close()
+        with settings.connect('admin') as fresh:
+            identity(fresh, settings, 'admin')
+            require(fresh.execute(check, {'role': role}).scalar_one(), 'INVENTORY_MAP_GRANT_UNCONFIRMED')
+    return {'state': 'CONFIRMED'}
 
 
 def grants(settings):
@@ -201,16 +229,16 @@ def grants(settings):
         try:
             require(revisions(connection)==dict(application=APPLICATION_TARGET,security=SECURITY_TARGET),'MIGRATE_FIRST')
             runtime_privileges(connection,settings)
-            before=grants_state(connection,settings);after={key:True for key in before}
+            before=grants_state(connection,settings,include_map=True);after={key:True for key in before}
             record=journal.begin('grants',target,before,after)
             name=connection.dialect.identifier_preparer.quote(settings.values['roles']['runtime'])
             for sql in RUNTIME_GRANTS:connection.execute(text(sql.format(runtime=name))).close()
-            require(grants_state(connection,settings)==after,'RUNTIME_GRANT_MISMATCH')
+            require(grants_state(connection,settings,include_map=True)==after,'RUNTIME_GRANT_MISMATCH')
             sent=True;journal.finish(record,'COMMIT_INTENT');tx.commit()
             fresh=settings.connect('admin')
             try:
                 identity(fresh,settings,'admin')
-                require(grants_state(fresh,settings)==after,'RUNTIME_GRANT_UNCERTAIN')
+                require(grants_state(fresh,settings,include_map=True)==after,'RUNTIME_GRANT_UNCERTAIN')
             finally:fresh.close()
             journal.finish(record,'CONFIRMED')
             return dict(state='CONFIRMED',operation_id=record['operation_id'])

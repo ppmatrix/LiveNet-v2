@@ -79,7 +79,7 @@ def main(argv=None):
     init.add_argument('--system-identifier');init.add_argument('--origin',default='https://localhost:8443')
     init.add_argument('--bind',default='127.0.0.1');init.add_argument('--https-port',type=int,default=8443)
     init.add_argument('--frontend-dist',required=True)
-    for name in ('inspect','inspect-identifiers','backup','provision','migrate','reconcile','grant-runtime','prepare-discovery','initial-user','install','serve','discovery-recover'):
+    for name in ('inspect','inspect-identifiers','backup','provision','migrate','reconcile','grant-runtime','grant-inventory-map','prepare-discovery','initial-user','install','serve','discovery-recover'):
         command=commands.add_parser(name)
         command.add_argument('--config',required=True)
         if name=='discovery-recover':
@@ -139,10 +139,11 @@ def main(argv=None):
                                   boot_id=args.previous_boot_id,instance='00000000-0000-0000-0000-000000000000')
                 result=recover(settings,previous=previous)
             else:
-                from installation.admin import provision,grants,initial_user,backup,prepare_discovery
+                from installation.admin import provision,grants,initial_user,backup,prepare_discovery,grant_inventory_map
                 if args.command=='backup':result=backup(settings,args.output)
                 elif args.command=='provision':result=provision(settings)
                 elif args.command=='grant-runtime':result=grants(settings)
+                elif args.command=='grant-inventory-map':result=grant_inventory_map(settings)
                 elif args.command=='prepare-discovery':result=prepare_discovery(settings)
                 else:
                     if args.password_file:password=_secret(args.password_file)

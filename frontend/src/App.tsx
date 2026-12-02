@@ -7,6 +7,7 @@ import { MonitoringPage } from './pages/MonitoringPage';
 import { AlertsPage } from './pages/AlertsPage';
 import { AdministrationPage } from './pages/AdministrationPage';
 import { ResourceDetailPage } from './pages/ResourceDetailPage';
+import { InventoryMapPage } from './pages/InventoryMapPage';
 import { ResourcesPage } from './pages/ResourcesPage';
 import { ResourceCreatePage, ResourceEditPage } from './pages/ResourceFormPage';
 
@@ -23,6 +24,7 @@ export function App() {
         <Route path="/alerts" element={<AlertsPage />} />
         <Route path="/admin" element={<AdministrationPage />} />
         <Route path="/inventory" element={<ResourcesPage />} />
+        <Route path="/inventory/map" element={<InventoryMapPage />} />
         <Route path="/inventory/new" element={<ResourceCreatePage />} />
         <Route path="/inventory/:resourceId/edit" element={<ResourceEditPage />} />
         <Route path="/inventory/:resourceId" element={<ResourceDetailPage />} />

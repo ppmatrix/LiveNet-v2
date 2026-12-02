@@ -193,3 +193,70 @@ de considerar concluído o piloto. Em falha ou resultado incerto, manter
 reservas e journal, consultar `journalctl -b -u livenet-staging-web.service -u
 livenet-staging-monitoring.service` e seguir a recuperação existente antes
 de voltar a admitir tráfego.
+
+## 4. Validar o Mapa do Inventário numa instalação existente
+
+Publicar o backend e o build do frontend da mesma revisão, mantendo os
+ficheiros em `/etc/livenet-staging`. Com a revisão atualizada, aplicar o
+privilégio de leitura em shell administrativo na VM:
+
+```bash
+cd /opt/livenet-staging
+sudo env PYTHONPATH=/opt/livenet-staging/backend .venv/bin/python -B -m installation \
+  grant-inventory-map --config /etc/livenet-staging/private/installation.json
+```
+
+O comando deve devolver `CONFIRMED`. Instalações novas recebem o mesmo
+`SELECT` na fase `grants`. Após o procedimento normal de publicação e
+reposição controlada do portal, abrir **Inventário → Mapa**. Confirmar:
+
+- Sem relação vigente e legível, aparece «Alojamento por confirmar». A ficha
+  do ecEng abre pelo painel. Se o ecEng ainda estiver ausente, criá-lo
+  conforme o passo 3, usando o Inventário de STAGING.
+- Com uma relação vigente, o alojador aparece acima de «Aloja» e do ecEng.
+  Tab e Enter permitem selecionar e abrir cada ficha. A 390 px de largura,
+  o painel fica abaixo do mapa.
+- Com `monitoring_reader`, comparar endpoint TCP, disponibilidade, frescura
+  e hora com a ficha. Sem essa role, confirmar acesso às fichas e ausência
+  dos dados de Monitoring. Abrir o mapa consulta dados existentes.
+
+### Registar o alojamento confirmado
+
+Identificar os UUIDs do **alojador** e do **ecEng** nas fichas de STAGING.
+Confirmar a associação na fonte que gere o alojamento, por exemplo na
+configuração do hipervisor ou do runtime. Anotar o método, a referência
+consultada e quem confirmou. A coincidência de IP ou de tipo de recurso
+não comprova alojamento.
+
+Numa sessão `psql` administrativa já ligada à base de STAGING, definir
+`host_id`, `eceng_id`, `confirmed_by`, `method` e `reference` com
+`\set`, usando os valores verificados e referências sem segredos. Rever
+relações vigentes antes de inserir. O registo aplica-se a partir da confirmação:
+
+```sql
+BEGIN;
+SELECT source_resource_id, valid_from, valid_until
+FROM inventory.resource_relations
+WHERE relation_type = 'hosts' AND target_resource_id = :'eceng_id'::uuid
+  AND valid_from <= now() AND (valid_until IS NULL OR valid_until > now());
+-- Se já existir uma relação vigente, rever antes de prosseguir.
+INSERT INTO inventory.resource_relations
+  (id, source_resource_id, target_resource_id, relation_type, source_type,
+   source_instance, evidence, valid_from)
+SELECT gen_random_uuid(), :'host_id'::uuid, :'eceng_id'::uuid, 'hosts', 'manual',
+       :'confirmed_by', jsonb_build_object('method', :'method'::text,
+         'reference', :'reference'::text, 'confirmed_at', statement_timestamp()),
+       statement_timestamp()
+WHERE NOT EXISTS (
+  SELECT 1 FROM inventory.resource_relations
+  WHERE relation_type = 'hosts' AND source_resource_id = :'host_id'::uuid
+    AND target_resource_id = :'eceng_id'::uuid
+    AND valid_from <= now() AND (valid_until IS NULL OR valid_until > now())
+)
+RETURNING id;
+COMMIT;
+```
+
+Voltar ao mapa e confirmar a direção «alojador → ecEng». Se o alojamento
+mudar, encerrar a vigência anterior com `valid_until` e registar a nova
+associação com a respetiva proveniência.

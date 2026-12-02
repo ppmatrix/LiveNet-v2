@@ -58,7 +58,7 @@ def validate_update(payload):
 
 
 def validate_query(args):
-    allowed = {"page", "per_page", "resource_type", "administrative_state"}
+    allowed = {"page", "per_page", "resource_type", "administrative_state", "name"}
     if set(args) - allowed or any(len(args.getlist(key)) != 1 for key in args):
         raise InventoryValidationError("Parâmetros de consulta inválidos.")
     result = {}
@@ -74,6 +74,11 @@ def validate_query(args):
         if value is not None and value not in catalogue:
             raise InventoryValidationError("Filtro inválido.")
         result[key] = value
+    name = args.get("name")
+    if name is not None and (not name.strip() or len(name) > 255 or "\x00" in name):
+        raise InventoryValidationError("Filtro de nome inválido.")
+    if name is not None:
+        result["name"] = name.strip()
     return result
 
 

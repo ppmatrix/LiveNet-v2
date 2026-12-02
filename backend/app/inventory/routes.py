@@ -4,7 +4,7 @@ Dependencies are installed by trusted Python application setup, not by clients
 or environment flags. Denied requests never initialize a database engine.
 
 GET /resources accepts page (default 1), per_page (default 50, maximum 100),
-resource_type and administrative_state. It returns items/total/page/per_page.
+resource_type, administrative_state and an exact name filter. It returns items/total/page/per_page.
 GET /resources/<id> hides nonexistent and unauthorized rows behind the same 404.
 POST /resources returns the resource and Location after resource + audit commit.
 PATCH /resources/<id> accepts the four editable fields and row_version; a stale
@@ -148,6 +148,19 @@ def get_resource(resource_id):
                 raise InventoryHTTPError(404, "not_found", "Recurso não encontrado.")
             payload = serialize_resource(resource)
     return jsonify(payload)
+
+
+@inventory_bp.get("/resources/<resource_id>/hosts")
+def list_resource_hosts(resource_id):
+    dependencies, identity = _caller()
+    scope = _read_scope(dependencies, identity)
+    identifier = validate_resource_id(resource_id)
+    with dependencies.open_session() as session:
+        with session.begin():
+            if service.get_resource(session, scope, identifier) is None:
+                raise InventoryHTTPError(404, "not_found", "Recurso não encontrado.")
+            items = [serialize_resource(host) for host in service.list_hosts(session, scope, identifier)]
+    return jsonify(items=items)
 
 
 @inventory_bp.post("/resources")

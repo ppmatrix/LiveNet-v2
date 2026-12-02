@@ -186,3 +186,28 @@ pre { margin: 0; padding: 18px; background: #f4f7f3; overflow-x: auto; white-spa
 .discovery-summary dd { font-size: 1.2rem; font-weight: 600; }
 .discovery-results { table-layout: fixed; min-width: 1000px; }
 .discovery-results td:nth-child(3) { overflow-wrap: anywhere; }
+
+.inventory-map-layout { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 20px; align-items: start; }
+.inventory-map-graph { display: grid; justify-items: center; gap: 14px; padding: 28px 16px; }
+.inventory-map-graph p { margin: 0; text-align: center; }
+.inventory-map-hosts { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; width: 100%; }
+.inventory-map-node { display: grid; text-align: left; min-width: min(100%, 12rem); max-width: 100%; padding: 12px 18px; border: 1px solid #cbd5d3; border-radius: 8px; background: white; color: #20373d; overflow-wrap: anywhere; }
+.inventory-map-node strong { font-size: 1.05rem; }
+.inventory-map-node span { color: #5d7075; }
+.inventory-map-node[aria-pressed="true"] { border-color: #17604f; background: #e6f0eb; box-shadow: inset 3px 0 #17604f; }
+.inventory-map-edge { display: flex; align-items: center; gap: 8px; color: #3a5359; font-weight: 600; }
+.inventory-map-edge [aria-hidden] { font-size: 1.25rem; }
+.inventory-map-detail { overflow-wrap: anywhere; }
+.inventory-map-availability { margin-top: 20px; padding-top: 16px; border-top: 1px solid #dee6e2; }
+.inventory-map-availability h3 { margin: 0 0 8px; font-size: 1rem; }
+.inventory-map-availability ul { display: grid; gap: 14px; list-style: none; padding: 0; margin: 0; }
+.inventory-map-availability li { padding: 12px; border: 1px solid #dee6e2; border-radius: 6px; }
+.inventory-map-check, .inventory-map-pages { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+.inventory-map-pages { margin-top: 12px; }
+.inventory-map-status { background: #edf0ef; color: #3a5359; padding: 1px 8px; border-radius: 5px; font-size: .85rem; }
+.inventory-map-status[data-tone="up"] { background: #e2efe6; color: #17604f; }
+.inventory-map-status[data-tone="down"] { background: #f7e7e1; color: #832e1c; }
+.inventory-map-availability dl { margin: 10px 0 0; }
+@media (max-width: 800px) {
+  .inventory-map-layout { grid-template-columns: minmax(0, 1fr); }
+}
