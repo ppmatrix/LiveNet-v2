@@ -72,21 +72,35 @@ def test_overview_returns_only_visible_active_hosting_branches(api, monkeypatch)
 
     assert read(api.app.test_client()).status_code == 401
     assert read(api.client).status_code == 403
-    assert read().json == {'resources': [], 'edges': []}
-    pve01, cloudflare, pve02, vm, hidden = (uuid4() for _ in range(5))
+    assert read().json == {'resources': [
+        {'id': str(s.rid), 'display_name': 'isolated fixture', 'resource_type': 'service'},
+    ], 'edges': []}
+    network, cluster, pve01, cloudflare, pve02, vm, tensor, windows, nas, hidden = (uuid4() for _ in range(10))
     guest = s.rid
     with s.pg.admin.begin() as connection:
-        for rid, name in [(pve01, 'pve01'), (cloudflare, 'cloudflare'), (pve02, 'pve02'),
-                          (vm, 'eceng-final'), (hidden, 'Reservado')]:
+        sql(connection, """UPDATE inventory.resources SET display_name='ecEng', resource_type='container'
+            WHERE id=:id""", id=guest)
+        for rid, name, resource_type in [
+            (network, 'ppmatrix', 'network'), (cluster, 'Proxmox', 'cluster'),
+            (pve01, 'pve01', 'physical_host'), (cloudflare, 'cloudflare', 'virtual_machine'),
+            (pve02, 'pve02', 'physical_host'), (vm, 'eceng-final', 'virtual_machine'),
+            (tensor, 'TensorCore', 'physical_host'), (windows, 'PC Windows', 'physical_host'),
+            (nas, 'NAS Synology', 'storage_device'), (hidden, 'Reservado', 'network'),
+        ]:
             sql(connection, """INSERT INTO inventory.resources
                 (id, resource_type, display_name, attributes, administrative_state, created_at, updated_at, row_version)
-                VALUES (:id, 'service', :name, '{}', 'active', now(), now(), 1)""", id=rid, name=name)
+                VALUES (:id, :resource_type, :name, '{}', 'active', now(), now(), 1)""",
+                id=rid, name=name, resource_type=resource_type)
         for source,target,kind,valid_from,valid_until in [
             (pve01,cloudflare,'hosts',-2,None), (pve01,cloudflare,'hosts',-1,None),
             (pve02,vm,'hosts',-1,None), (vm,guest,'hosts',-1,None),
-            (hidden,cloudflare,'hosts',-1,None), (vm,hidden,'hosts',-1,None),
-            (pve01,guest,'hosts',-2,-1), (cloudflare,vm,'hosts',1,None),
-            (vm,pve01,'depends_on',-1,None),
+            (cluster,network,'connected_to',-1,None), (network,cluster,'connected_to',-1,None),
+            (tensor,network,'connected_to',-1,None), (windows,network,'connected_to',-1,None),
+            (nas,network,'connected_to',-1,None), (pve01,cluster,'member_of',-1,None),
+            (pve02,cluster,'member_of',-1,None), (hidden,cloudflare,'connected_to',-1,None),
+            (vm,hidden,'connected_to',-1,None), (pve01,guest,'hosts',-2,-1),
+            (cloudflare,vm,'hosts',1,None), (vm,pve01,'depends_on',-1,None),
+            (windows,nas,'connected_to',-1,None), (nas,windows,'member_of',-1,None),
         ]:
             sql(connection, """INSERT INTO inventory.resource_relations
                 (id,source_resource_id,target_resource_id,relation_type,source_type,evidence,valid_from,valid_until)
@@ -98,9 +112,13 @@ def test_overview_returns_only_visible_active_hosting_branches(api, monkeypatch)
 
     response = read()
     assert response.status_code == 200
-    assert {row['id'] for row in response.json['resources']} == set(map(str, (pve01, cloudflare, pve02, vm, guest)))
-    assert {(edge['host_id'], edge['guest_id']) for edge in response.json['edges']} == {
-        (str(pve01), str(cloudflare)), (str(pve02), str(vm)), (str(vm), str(guest)),
+    assert {row['id'] for row in response.json['resources']} == set(map(
+        str, (network, cluster, pve01, cloudflare, pve02, vm, guest, tensor, windows, nas)))
+    assert {(edge['parent_id'], edge['child_id'], edge['relation_type']) for edge in response.json['edges']} == {
+        (str(pve01), str(cloudflare), 'hosts'), (str(pve02), str(vm), 'hosts'), (str(vm), str(guest), 'hosts'),
+        (str(network), str(cluster), 'connected_to'), (str(network), str(tensor), 'connected_to'),
+        (str(network), str(windows), 'connected_to'), (str(network), str(nas), 'connected_to'),
+        (str(cluster), str(pve01), 'member_of'), (str(cluster), str(pve02), 'member_of'),
     }
     assert 'private fixture' not in response.get_data(as_text=True)
 

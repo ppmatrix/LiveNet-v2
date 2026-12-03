@@ -643,3 +643,99 @@ e **Ver no Mapa** e confirmar o alojador. Repetir ambas as aprovações e
 confirmar que as fichas mantêm os UUIDs e que o mapa não ganhou relações
 duplicadas. Verificar no Mapa do ecEng a relação **eceng-final → ecEng** e o
 check TCP `10.10.77.160:443`.
+
+## 7. Registar a rede ppmatrix no Mapa
+
+Publicar primeiro a revisão e confirmar HTTPS, Discovery e Monitoring.
+Esta revisão reutiliza o esquema e o `SELECT` já instalados. Não há
+migrações, grants, dependências ou configuração novos. Depois do arranque,
+procurar as fichas existentes no Inventário e reutilizar os UUIDs confirmados.
+Em STAGING, `pve02` é `6d45db8a-967e-40f2-8873-97e15776a7ff` e
+`eceng-final` é `41cb31c1-19c0-45c0-9c50-25292cc7dec3`.
+Se faltar a ficha **ppmatrix**, criá-la com o tipo **Rede** pelo portal.
+Para os restantes recursos, criar ficha só após confirmar que ainda não
+existe. O **PC Windows** é um host físico com UUID próprio. A VM **progbox**
+conserva a sua ficha e só aparece ligada se tiver relações registadas.
+
+Confirmar a ligação do cluster Proxmox, TensorCore, PC Windows e NAS
+Synology à rede ppmatrix e a pertença de pve01 e pve02 ao cluster.
+Registar esses factos pelos UUIDs de STAGING. Em `psql` administrativo,
+definir `network_id`, `cluster_id`, `tensor_id`, `windows_id`, `nas_id`,
+`pve01_id`, `pve02_id`, `confirmed_by` e `reference` com `\set`.
+Usar como referência a fonte verificada, sem credenciais. Antes de
+confirmar o `COMMIT`, comparar os nomes e tipos e rever as relações
+inseridas. Perante um UUID ambíguo ou um tipo diferente do esperado,
+rever as fichas com `ROLLBACK` antes de prosseguir.
+
+```sql
+BEGIN;
+SET LOCAL lock_timeout = '3s';
+LOCK TABLE inventory.resource_relations IN SHARE ROW EXCLUSIVE MODE;
+SELECT id, display_name, resource_type
+FROM inventory.resources
+WHERE id IN (:'network_id'::uuid, :'cluster_id'::uuid, :'tensor_id'::uuid,
+            :'windows_id'::uuid, :'nas_id'::uuid, :'pve01_id'::uuid, :'pve02_id'::uuid)
+ORDER BY display_name;
+
+WITH confirmed(source_id, target_id, kind, source_type, target_type) AS (
+  VALUES
+    (:'cluster_id'::uuid, :'network_id'::uuid, 'connected_to', 'cluster', 'network'),
+    (:'tensor_id'::uuid,  :'network_id'::uuid, 'connected_to', 'physical_host', 'network'),
+    (:'windows_id'::uuid, :'network_id'::uuid, 'connected_to', 'physical_host', 'network'),
+    (:'nas_id'::uuid,     :'network_id'::uuid, 'connected_to', 'storage_device', 'network'),
+    (:'pve01_id'::uuid,   :'cluster_id'::uuid, 'member_of', 'physical_host', 'cluster'),
+    (:'pve02_id'::uuid,   :'cluster_id'::uuid, 'member_of', 'physical_host', 'cluster')
+)
+INSERT INTO inventory.resource_relations
+  (id, source_resource_id, target_resource_id, relation_type, source_type,
+   source_instance, evidence, valid_from)
+SELECT gen_random_uuid(), link.source_id, link.target_id, link.kind, 'manual',
+       :'confirmed_by', jsonb_build_object('reference', :'reference'::text,
+         'confirmed_at', statement_timestamp()), statement_timestamp()
+FROM confirmed AS link
+JOIN inventory.resources AS source ON source.id = link.source_id
+  AND source.resource_type = link.source_type AND source.archived_at IS NULL
+JOIN inventory.resources AS target ON target.id = link.target_id
+  AND target.resource_type = link.target_type AND target.archived_at IS NULL
+WHERE NOT EXISTS (
+  SELECT 1 FROM inventory.resource_relations AS existing
+  WHERE existing.relation_type = link.kind
+    AND (existing.valid_until IS NULL OR existing.valid_until > now())
+    AND (
+      (existing.source_resource_id, existing.target_resource_id) = (link.source_id, link.target_id)
+      OR (link.kind = 'connected_to'
+          AND (existing.source_resource_id, existing.target_resource_id) = (link.target_id, link.source_id))
+    )
+)
+RETURNING id, source_resource_id, target_resource_id, relation_type;
+-- Guardar apenas os IDs devolvidos e rever o resultado antes de executar COMMIT;
+```
+
+As relações `hosts` existentes continuam a representar os ramos
+**pve01 → cloudflare** e **pve02 → eceng-final → ecEng**. Abrir o Mapa e
+confirmar ppmatrix no topo, as quatro ligações, os membros do cluster
+e os alojamentos. Se a conta não puder ler um extremo da relação, essa
+ligação fica fora da árvore. As fichas visíveis sem relações no mapa
+podem ser abertas em **Recursos sem relações no mapa**.
+
+O rollback de código do deploy conserva a base. Durante o registo, usar
+`ROLLBACK` se a transação ainda estiver aberta. Se já tiver sido confirmada,
+usar os IDs devolvidos nesta execução para encerrar apenas essas relações
+e preservar o histórico. Em `psql`, definir `new_relation_ids` com
+`\set` para um array PostgreSQL de UUIDs, rever as linhas e confirmar
+a transação apenas depois de conferir o resultado.
+
+```sql
+BEGIN;
+UPDATE inventory.resource_relations
+SET valid_until = statement_timestamp(), updated_at = statement_timestamp()
+WHERE id = ANY (:'new_relation_ids'::uuid[])
+  AND source_type = 'manual' AND relation_type IN ('connected_to', 'member_of')
+  AND valid_until IS NULL AND valid_from < statement_timestamp()
+RETURNING id, source_resource_id, target_resource_id, relation_type;
+-- Conferir e executar COMMIT; ou ROLLBACK;
+```
+
+As fichas e as relações `hosts` ficam preservadas. Se for necessário
+retirar uma ficha criada só para esta entrega, verificar primeiro se
+passou a ter outras referências.

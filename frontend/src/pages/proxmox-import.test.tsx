@@ -16,7 +16,7 @@ function setup(roles: string[]) {
       const vm = { ...resource, display_name: 'demo-vm', resource_type: 'virtual_machine' };
       const host = { ...resource, id: '272b1a76-a172-4314-a4fe-eef7b706bff3',
         display_name: 'pve02', resource_type: 'physical_host' };
-      return json({ resources: [host, vm], edges: [{ host_id: host.id, guest_id: vm.id }] });
+      return json({ resources: [host, vm], edges: [{ parent_id: host.id, child_id: vm.id, relation_type: 'hosts' as const }] });
     }
     if (url.pathname.endsWith('/' + resource.id + '/proxmox')) return json({ state: 'not_configured' });
     if (url.pathname.endsWith('/proxmox/candidates')) return json({ items: [

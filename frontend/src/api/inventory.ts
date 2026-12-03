@@ -113,12 +113,18 @@ export async function approveProxmoxCandidates(items: ProxmoxCandidate[]): Promi
 }
 
 export type MapResource = Pick<Resource, 'id' | 'display_name' | 'resource_type'>;
-export interface HostingMapData {
+export type MapRelation = 'hosts' | 'member_of' | 'connected_to';
+export interface MapEdge {
+  parent_id: string;
+  child_id: string;
+  relation_type: MapRelation;
+}
+export interface InventoryMapData {
   resources: MapResource[];
-  edges: { host_id: string; guest_id: string }[];
+  edges: MapEdge[];
 }
 
-export async function getHostingMap(signal?: AbortSignal): Promise<HostingMapData> {
+export async function getInventoryMap(signal?: AbortSignal): Promise<InventoryMapData> {
   const data = await request('/inventory/map', { signal });
   if (!isRecord(data) || !Array.isArray(data.resources) || !Array.isArray(data.edges)) return invalidResponse();
   const resources: MapResource[] = data.resources.map(resource => {
@@ -127,10 +133,13 @@ export async function getHostingMap(signal?: AbortSignal): Promise<HostingMapDat
     return { id: resource.id, display_name: resource.display_name, resource_type: resource.resource_type };
   });
   const ids = new Set(resources.map(resource => resource.id));
-  const edges = data.edges.map(edge => {
-    if (!isRecord(edge) || typeof edge.host_id !== 'string' || typeof edge.guest_id !== 'string'
-        || !ids.has(edge.host_id) || !ids.has(edge.guest_id)) return invalidResponse();
-    return { host_id: edge.host_id, guest_id: edge.guest_id };
+  const edges: MapEdge[] = data.edges.map(edge => {
+    if (!isRecord(edge) || typeof edge.parent_id !== 'string' || typeof edge.child_id !== 'string'
+        || !ids.has(edge.parent_id) || !ids.has(edge.child_id)
+        || (edge.relation_type !== 'hosts' && edge.relation_type !== 'member_of' && edge.relation_type !== 'connected_to')) {
+      return invalidResponse();
+    }
+    return { parent_id: edge.parent_id, child_id: edge.child_id, relation_type: edge.relation_type };
   });
   return { resources, edges };
 }

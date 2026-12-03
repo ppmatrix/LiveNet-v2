@@ -151,11 +151,11 @@ def get_resource(resource_id):
 
 
 @inventory_bp.get("/map")
-def get_hosting_map():
+def get_inventory_map():
     dependencies, identity = _caller()
     scope = _read_scope(dependencies, identity)
     with dependencies.open_session() as session, session.begin():
-        payload = service.hosting_map(session, scope)
+        payload = service.inventory_map(session, scope)
     return jsonify(payload)
 
 

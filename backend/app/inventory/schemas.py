@@ -7,7 +7,7 @@ from uuid import UUID
 
 RESOURCE_TYPES = frozenset({
     "physical_host", "virtual_machine", "container", "network_device",
-    "storage_device", "iot_device", "service", "cluster",
+    "storage_device", "iot_device", "service", "cluster", "network",
 })
 ADMINISTRATIVE_STATES = frozenset({"active", "maintenance", "disabled", "archived"})
 EDITABLE_STATES = ADMINISTRATIVE_STATES - {"archived"}

@@ -4,7 +4,6 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 from sqlalchemy import func, or_, select
-from sqlalchemy.orm import aliased
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.audit.service import record_audit_event
@@ -46,37 +45,54 @@ def get_resource(session, scope, resource_id):
     return session.scalar(_scoped_query(scope).where(Resource.id == resource_id))
 
 
-def _active_hosting(now):
+def _active_relation(now):
     relation = ResourceRelation
     return (
-        relation.relation_type == "hosts",
         relation.valid_from <= now,
         or_(relation.valid_until.is_(None), relation.valid_until > now),
     )
 
 
-def hosting_map(session, scope):
-    # Apply the same inventory scope to each end. No edge or isolated name
-    # is revealed when either resource is outside the caller's scope.
-    visible = _scoped_query(scope).with_only_columns(Resource.id)
+def inventory_map(session, scope):
+    # Use one snapshot of the caller's scope for the tree and its unlinked resources.
+    visible = _scoped_query(scope).with_only_columns(
+        Resource.id, Resource.display_name, Resource.resource_type,
+    ).cte("map_resources")
     relation = ResourceRelation
-    host, guest = aliased(Resource), aliased(Resource)
-    rows = session.execute(
-        select(host.id, host.display_name, host.resource_type, guest.id, guest.display_name, guest.resource_type)
-        .select_from(relation)
-        .join(host, host.id == relation.source_resource_id)
-        .join(guest, guest.id == relation.target_resource_id)
-        .where(host.id.in_(visible), guest.id.in_(visible), *_active_hosting(func.statement_timestamp()))
-        .distinct()
-        .order_by(host.display_name, host.id, guest.display_name, guest.id)
+    links = (
+        select(relation.source_resource_id, relation.target_resource_id, relation.relation_type,
+               visible.c.resource_type.label("target_type"))
+        .join(visible, visible.c.id == relation.target_resource_id)
+        .where(
+            relation.relation_type.in_(("hosts", "member_of", "connected_to")),
+            *_active_relation(func.statement_timestamp()),
+        ).distinct()
+        .subquery()
     )
-    resources, edges = {}, []
-    for host_id, host_name, host_type, guest_id, guest_name, guest_type in rows:
-        source, target = str(host_id), str(guest_id)
-        resources[source] = dict(id=source, display_name=host_name, resource_type=host_type)
-        resources[target] = dict(id=target, display_name=guest_name, resource_type=guest_type)
-        edges.append(dict(host_id=source, guest_id=target))
-    return dict(resources=list(resources.values()), edges=edges)
+    rows = session.execute(
+        select(visible.c.id, visible.c.display_name, visible.c.resource_type,
+               links.c.target_resource_id, links.c.target_type, links.c.relation_type)
+        .outerjoin(links, links.c.source_resource_id == visible.c.id)
+        .order_by(visible.c.display_name, visible.c.id, links.c.target_resource_id, links.c.relation_type)
+    )
+    resources, edges = {}, {}
+    for resource_id, name, resource_type, target_id, target_type, kind in rows:
+        source = str(resource_id)
+        resources[source] = dict(id=source, display_name=name, resource_type=resource_type)
+        if target_id is None:
+            continue
+        target = str(target_id)
+        if kind == "hosts":
+            parent, child = source, target
+        elif kind == "member_of" and target_type == "cluster":
+            parent, child = target, source
+        elif kind == "connected_to" and (resource_type == "network") != (target_type == "network"):
+            # A network link is shown under its network endpoint in either stored direction.
+            parent, child = (source, target) if resource_type == "network" else (target, source)
+        else:
+            continue
+        edges[parent, child, kind] = dict(parent_id=parent, child_id=child, relation_type=kind)
+    return dict(resources=list(resources.values()), edges=list(edges.values()))
 
 
 def list_hosts(session, scope, resource_id):
@@ -93,7 +109,8 @@ def list_hosts(session, scope, resource_id):
         .where(
             target_visible,
             relation.target_resource_id == resource_id,
-            *_active_hosting(now),
+            relation.relation_type == "hosts",
+            *_active_relation(now),
         )
         .order_by(Resource.display_name, Resource.id)
     )

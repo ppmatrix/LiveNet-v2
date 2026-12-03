@@ -2,6 +2,7 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { emptyDiscoveryHistory, failure, json, mockHttp, page, resource, user } from '../test/http';
+import type { InventoryMapData } from '../api/inventory';
 import type { Check } from '../api/monitoring';
 import { renderApp } from '../test/renderApp';
 
@@ -25,10 +26,29 @@ const inventory = '/api/v1/inventory/resources';
 const pve01 = { ...pve, id: '272b1a76-a172-4314-a4fe-eef7b706bff5', display_name: 'pve01' };
 const cloudflare = { ...vm, id: '272b1a76-a172-4314-a4fe-eef7b706bff6', display_name: 'cloudflare' };
 const focusedEceng = '/inventory/map?resource=' + eceng.id;
-const completeMap = {
+const completeMap: InventoryMapData = {
   resources: [pve01, cloudflare, pve, vm, eceng],
-  edges: [{ host_id: pve01.id, guest_id: cloudflare.id }, { host_id: pve.id, guest_id: vm.id },
-    { host_id: vm.id, guest_id: eceng.id }],
+  edges: [{ parent_id: pve01.id, child_id: cloudflare.id, relation_type: 'hosts' as const }, { parent_id: pve.id, child_id: vm.id, relation_type: 'hosts' as const },
+    { parent_id: vm.id, child_id: eceng.id, relation_type: 'hosts' as const }],
+};
+
+const network = { ...resource, id: 'net-fixture', display_name: 'ppmatrix', resource_type: 'network' };
+const cluster = { ...resource, id: 'cluster-fixture', display_name: 'Proxmox', resource_type: 'cluster' };
+const tensor = { ...pve, id: 'tensor-fixture', display_name: 'TensorCore' };
+const windows = { ...pve, id: 'windows-fixture', display_name: 'PC Windows' };
+const nas = { ...resource, id: 'nas-fixture', display_name: 'NAS Synology', resource_type: 'storage_device' };
+const progbox = { ...vm, id: 'progbox-fixture', display_name: 'progbox' };
+const laboratory: InventoryMapData = {
+  resources: [progbox, network, cluster, tensor, windows, nas, ...completeMap.resources],
+  edges: [
+    ...[cluster, tensor, windows, nas].map(child => ({
+      parent_id: network.id, child_id: child.id, relation_type: 'connected_to' as const,
+    })),
+    ...[pve01, pve].map(child => ({
+      parent_id: cluster.id, child_id: child.id, relation_type: 'member_of' as const,
+    })),
+    ...completeMap.edges,
+  ],
 };
 
 function setup({ canMonitor = true, readCheck = check, hostsError = false, overview = completeMap,
@@ -43,8 +63,9 @@ function setup({ canMonitor = true, readCheck = check, hostsError = false, overv
       ? failure(500, 'internal_error') : json(overview);
     if (url.pathname === inventory + '/' + cloudflare.id) return json(cloudflare);
     if (url.pathname === inventory + '/' + eceng.id) return json(eceng);
-    if (url.pathname === inventory + '/' + host.id) return json(overview.resources.find(item => item.id === host.id) ?? vm);
+    if (url.pathname === inventory + '/' + host.id) return json({ ...resource, ...(overview.resources.find(item => item.id === host.id) ?? vm) });
     if (url.pathname === inventory + '/' + pve.id) return json(pve);
+    if (url.pathname === inventory + '/' + progbox.id) return json(progbox);
     if (url.pathname === inventory + '/' + cloudflare.id + '/proxmox') return json({ state: 'not_configured' });
     if (url.pathname === inventory + '/' + vm.id + '/proxmox') return json(failMetrics
       ? { state: 'unavailable' } : metrics);
@@ -63,7 +84,7 @@ describe('Mapa do Inventário', () => {
   it('mostra o ecEng sem alojamento confirmado na vista focada', async () => {
     setup({ overview: { resources: [], edges: [] } });
     renderApp(focusedEceng);
-    expect(await screen.findByText('Alojamento por confirmar')).toBeVisible();
+    expect(await screen.findByText('Sem relações no mapa.')).toBeVisible();
     expect(await screen.findByText('TCP 192.0.2.1:443')).toBeVisible();
     expect(screen.getByText('Disponível')).toBeVisible();
     expect(screen.getByText('Atual')).toBeVisible();
@@ -72,10 +93,10 @@ describe('Mapa do Inventário', () => {
 
   it('expande por teclado sem selecionar e mantém a ficha acessível sem Monitoring', async () => {
     const http = setup({ canMonitor: false, overview: {
-      resources: [host, eceng], edges: [{ host_id: host.id, guest_id: eceng.id }],
+      resources: [host, eceng], edges: [{ parent_id: host.id, child_id: eceng.id, relation_type: 'hosts' as const }],
     } });
     renderApp(focusedEceng);
-    const graph = await screen.findByRole('region', { name: 'Relações de alojamento' });
+    const graph = await screen.findByRole('region', { name: 'Relações do Inventário' });
     const toggle = await within(graph).findByRole('button', { name: 'Recolher Alojador de teste' });
     const detail = screen.getByRole('region', { name: 'ecEng' });
     const keyboard = userEvent.setup();
@@ -119,15 +140,15 @@ describe('Mapa do Inventário', () => {
   it('distingue uma falha da consulta da inexistência de relação', async () => {
     setup({ hostsError: true });
     renderApp(focusedEceng);
-    expect(await screen.findByText('Não foi possível consultar o alojamento.')).toBeVisible();
-    expect(screen.queryByText('Alojamento por confirmar')).not.toBeInTheDocument();
+    expect(await screen.findByText('Não foi possível consultar as relações.')).toBeVisible();
+    expect(screen.queryByText('Sem relações no mapa.')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Abrir ficha de ecEng' })).toBeVisible();
   });
 
   it('apresenta uma visão geral vazia quando não há relações visíveis', async () => {
     setup({ overview: { resources: [], edges: [] } });
     renderApp('/inventory/map');
-    expect(await screen.findByRole('heading', { name: 'Sem ramos de alojamento' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Sem recursos no mapa' })).toBeVisible();
   });
 
   it('abre os dois ramos pelo Inventário e permite regressar de um mapa focado', async () => {
@@ -160,7 +181,7 @@ describe('Mapa do Inventário', () => {
   it('navega pela cadeia pve02 → eceng-final → ecEng e mostra as métricas da VM', async () => {
     setup({ readCheck: { ...check, ipv4: '10.10.77.160' } });
     renderApp(focusedEceng);
-    const graph = await screen.findByRole('region', { name: 'Relações de alojamento' });
+    const graph = await screen.findByRole('region', { name: 'Relações do Inventário' });
     await within(graph).findByRole('button', { name: 'Recolher pve02' });
     expect([...graph.querySelectorAll('button strong')].map(label => label.textContent))
       .toEqual(['pve02', 'eceng-final', 'ecEng']);
@@ -170,7 +191,7 @@ describe('Mapa do Inventário', () => {
     for (const [label, target] of [
       ['pve02', pve], ['eceng-final', vm], ['^ecEng', eceng],
     ] as const) {
-      const currentGraph = await screen.findByRole('region', { name: 'Relações de alojamento' });
+      const currentGraph = await screen.findByRole('region', { name: 'Relações do Inventário' });
       await userEvent.click(await within(currentGraph).findByRole('button', { name: new RegExp('^' + label.replace(/^\^/, '')) }));
       const link = screen.getByRole('link', { name: 'Abrir ficha de ' + target.display_name });
       expect(link).toHaveAttribute('href', '/inventory/' + target.id);
@@ -197,6 +218,45 @@ describe('Mapa do Inventário', () => {
     expect(await screen.findByText('Dados Proxmox indisponíveis.')).toBeVisible();
     expect(screen.queryByText('Desligada')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: vm.display_name, level: 1 })).toBeVisible();
+  });
+
+
+  it('distingue rede, cluster e alojamento, com o PC Windows separado da progbox', async () => {
+    setup({ overview: laboratory, canMonitor: false });
+    renderApp('/inventory/map');
+    const graph = await screen.findByRole('region', { name: 'Relações do Inventário' });
+    expect(within(graph).getByRole('button', { name: /^ppmatrix/ })).toHaveAttribute('aria-pressed', 'true');
+    const lan = within(graph).getByRole('list', { name: 'Relações de ppmatrix' });
+    expect(within(lan).getAllByText('Ligado à rede')).toHaveLength(4);
+    await userEvent.click(within(lan).getByRole('button', { name: 'Expandir Proxmox' }));
+    const nodes = within(lan).getByRole('list', { name: 'Relações de Proxmox' });
+    expect(within(nodes).getAllByText('Membro do cluster')).toHaveLength(2);
+    await userEvent.click(within(nodes).getByRole('button', { name: 'Expandir pve01' }));
+    const hosted = within(nodes).getByRole('button', { name: 'cloudflare' });
+    expect(within(hosted).getByText('Alojado')).toBeVisible();
+
+    await userEvent.click(within(lan).getByRole('button', { name: /^PC Windows/ }));
+    expect(screen.getByRole('link', { name: 'Abrir ficha de PC Windows' }))
+      .toHaveAttribute('href', '/inventory/' + windows.id);
+    expect(within(lan).queryByRole('button', { name: /^progbox/ })).not.toBeInTheDocument();
+    await userEvent.click(within(graph).getByText('Recursos sem relações no mapa'));
+    await userEvent.click(within(graph).getByRole('button', { name: /^progbox/ }));
+    expect(screen.getByRole('link', { name: 'Abrir ficha de progbox' }))
+      .toHaveAttribute('href', '/inventory/' + progbox.id);
+  });
+
+  it('a ligação direta expande da rede até ecEng e volta à visão geral', async () => {
+    setup({ overview: laboratory, readCheck: { ...check, ipv4: '10.10.77.160' } });
+    renderApp(focusedEceng);
+    const graph = await screen.findByRole('region', { name: 'Relações do Inventário' });
+    for (const resource of ['ppmatrix', 'Proxmox', 'pve02', 'eceng-final']) {
+      expect(await within(graph).findByRole('button', { name: 'Recolher ' + resource }))
+        .toHaveAttribute('aria-expanded', 'true');
+    }
+    expect(within(graph).getByRole('button', { name: /^ecEng/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(await screen.findByText('TCP 10.10.77.160:443')).toBeVisible();
+    await userEvent.click(screen.getByRole('link', { name: 'Ver mapa completo' }));
+    expect(await screen.findByRole('button', { name: /^PC Windows/ })).toBeVisible();
   });
 
 });

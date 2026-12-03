@@ -28,7 +28,7 @@ export const resourceTypes: Readonly<Record<string, string>> = {
   physical_host: 'Host físico', virtual_machine: 'Máquina virtual',
   container: 'Contentor', network_device: 'Equipamento de rede',
   storage_device: 'Armazenamento', iot_device: 'Dispositivo IoT',
-  service: 'Serviço', cluster: 'Cluster',
+  service: 'Serviço', cluster: 'Cluster', network: 'Rede',
 };
 
 export const administrativeStates: Readonly<Record<string, string>> = {
