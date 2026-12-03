@@ -4,6 +4,24 @@ Atualizado em 08/11/2026 · Europe/Lisbon · **ÍNDICE DOCUMENTAL ATUALIZADO SOB
 
 Este índice facilita retomar o trabalho. Remete para fontes e atos; não duplica o Plano Técnico, não aprova decisões, não substitui documentos arquiteturais e não concede autorização operacional. Em conflito, consultar a fonte e o seu ato de aprovação, preservando o âmbito temporal do histórico.
 
+## STAGING — Mapa do Inventário validado (03/12/2026)
+
+Validação comunicada pelo utilizador, na VM STAGING 106. O recurso
+`eceng-final` (VM Proxmox 108 no nó `pve02`) aloja o contentor `ecEng`.
+No Mapa, selecionar cada nó atualiza o painel e a ligação abre a ficha
+do recurso correspondente. O check TCP `10.10.77.160:443` apresenta
+o estado e a hora do último resultado.
+
+A revisão validada é `5e23560f782af234b740eef0364dd578bf4f9097`
+(Mapa), sobre `1be19792cca77de92cc1c1c07b9fadf87a51cce3`
+(instalação STAGING). Os dois commits descendem de
+`101a8d35e3691fcf4cff3e4026e28c3595a430a6`, base publicada antes
+da consolidação. O runbook e os drop-ins registam o arranque validado
+com SCRAM e verificação TLS do servidor PostgreSQL. A próxima entrega
+é enriquecer o Mapa e a ficha da VM 108 com dados do Proxmox em leitura.
+O Wake-on-LAN do TensorCore fica adiado.
+[Runbook STAGING](../../infra/dedicated/staging/README.md)
+
 ## Ambiente e origem do estado
 
 Repositório de desenvolvimento confirmado por leitura: `progbox:/home/paulo/projects/livenet-v2`, branch `main`, HEAD `647179c928888adfeef0f69f582fd13c5fc17350`. Checkout com modificações preexistentes, preservadas. A pasta Windows LiveNet é uma cópia documental, não um checkout Git declarado.

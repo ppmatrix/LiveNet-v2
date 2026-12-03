@@ -63,6 +63,22 @@ com dono `livenet-web-staging` e modo 0400. Validar a CA nos clientes LAN.
 Confirmar que `network-online.target` e `postgresql@16-main.service` são os
 alvos corretos na VM.
 
+### TLS PostgreSQL nas unidades
+
+O portal e o Monitoring usam SCRAM para autenticação e validam o servidor
+PostgreSQL com `sslmode=verify-full` e a CA de `database.ca_file`. Os
+drop-ins apontam `PGSSLCERT` e `PGSSLKEY` para caminhos inexistentes
+num diretório vazio sob custódia de root. Assim o libpq não procura um
+certificado ou uma chave cliente nos caminhos por omissão. O passo 3 cria
+o diretório `/etc/livenet-staging/tls/no-client-cert`, com dono
+`root:root` e modo `0755`. Deixar o diretório vazio, incluindo os
+caminhos `postgresql.crt` e `postgresql.key`.
+
+Estas variáveis são aplicadas pelas unidades, incluindo nos comandos de
+pré-arranque. Os comandos administrativos executados em shell, incluindo
+`grant-inventory-map`, correram com a configuração PostgreSQL normal
+de STAGING, sem definir `PGSSLCERT` ou `PGSSLKEY`.
+
 ## 2. Base vazia, migrações e primeira conta
 
 Em shell root em `/opt/livenet-staging`:
@@ -146,6 +162,19 @@ dono e modo, `version: 1`, `mode: blocked`, um novo UUID persistente
 d=infra/dedicated/staging
 install -m 0644 "$d/services.env.example" "$cfg/services.env"
 install -m 0644 "$d/"*.service /etc/systemd/system/
+(
+  set -eu
+  no_client="$cfg/tls/no-client-cert"
+  test ! -L "$no_client"
+  install -d -o root -g root -m 0755 "$no_client"
+  contents=$(find "$no_client" -mindepth 1 -maxdepth 1 -printf x -quit)
+  test -z "$contents"
+  for unit in livenet-staging-web.service livenet-staging-monitoring.service; do
+    install -d -o root -g root -m 0755 "/etc/systemd/system/$unit.d"
+    install -o root -g root -m 0644 "$d/$unit.d/20-postgres-client-tls.conf" \
+      "/etc/systemd/system/$unit.d/20-postgres-client-tls.conf"
+  done
+) || exit 1
 systemd-analyze verify livenet-staging-web.service livenet-staging-monitoring.service
 systemctl daemon-reload
 systemctl start livenet-staging-web.service
