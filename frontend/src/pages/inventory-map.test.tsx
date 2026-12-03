@@ -255,6 +255,17 @@ describe('Mapa do Inventário', () => {
         .toHaveAttribute('aria-expanded', 'true');
     }
     expect(within(graph).getByRole('button', { name: /^ecEng/ })).toHaveAttribute('aria-pressed', 'true');
+    for (const [name, label, type] of [
+      ['ppmatrix', 'Rede', 'network'],
+      ['Proxmox', 'Cluster', 'cluster'],
+      ['pve02', 'Host físico', 'physical_host'],
+      ['eceng-final', 'Máquina virtual', 'virtual_machine'],
+      ['ecEng', 'Contentor', 'container'],
+    ] as const) {
+      const node = within(graph).getByRole('button', { name });
+      expect(within(node).getByText(label)).toHaveClass('resource-kind');
+      expect(within(node).getByText(label)).toHaveAttribute('data-kind', type);
+    }
     expect(await screen.findByText('TCP 10.10.77.160:443')).toBeVisible();
     await userEvent.click(screen.getByRole('link', { name: 'Ver mapa completo' }));
     expect(await screen.findByRole('button', { name: /^PC Windows/ })).toBeVisible();

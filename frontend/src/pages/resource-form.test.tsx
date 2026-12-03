@@ -42,6 +42,7 @@ describe('criação e edição de recursos', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Guardar recurso' }));
     await screen.findByRole('heading', { name: 'Novo recurso UI' });
     expect(screen.getByText('Descrição inicial')).toBeInTheDocument();
+    expect(screen.getByText('Serviço')).toHaveAttribute('data-kind', 'service');
     await userEvent.click(screen.getByRole('link', { name: 'Editar' }));
     expect(await screen.findByLabelText('Nome')).toHaveValue('Novo recurso UI');
     await userEvent.clear(screen.getByLabelText('Nome'));
@@ -54,6 +55,7 @@ describe('criação e edição de recursos', () => {
     await userEvent.click(screen.getByRole('link', { name: '← Voltar ao inventário' }));
     await screen.findByRole('link', { name: /Recurso UI editado/ });
     expect(screen.getByRole('cell', { name: 'Desativado' })).toBeInTheDocument();
+    expect(screen.getByText('Serviço', { selector: 'span' })).toHaveAttribute('data-kind', 'service');
     expect(writes).toHaveLength(2);
   });
 

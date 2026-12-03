@@ -1,7 +1,8 @@
+import { ResourceKind } from '../components/ResourceKind';
 import { useCallback, useId, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { ApiError, errorMessage } from '../api/client';
-import { manualPowerLabels, resourceTypeLabel } from '../api/contracts';
+import { manualPowerLabels } from '../api/contracts';
 import { getInventoryMap, getResource, type InventoryMapData, type MapEdge, type MapRelation, type MapResource } from '../api/inventory';
 import { getChecks, type Check } from '../api/monitoring';
 import { useRemote } from '../api/useRemote';
@@ -121,7 +122,7 @@ function TreeBranch({ tree, open, onToggle, selectedId, onSelect }: {
         <strong id={groupId + '-name'}>{resource.display_name}</strong>
         <span className="inventory-tree-meta" id={groupId + '-meta'}>
           {relation && <span className="inventory-tree-relation" data-relation={relation}>{relationLabels[relation]}</span>}
-          {' '}<span>{resourceTypeLabel(resource.resource_type)}</span>
+          {' '}<ResourceKind value={resource.resource_type} />
         </span>
       </button>
     </div>
@@ -203,7 +204,7 @@ function MapDetail({ selected }: { selected: MapResource }) {
   const { session } = useSession();
   return <section className="surface detail-panel inventory-map-detail" aria-labelledby="map-selected">
     <h2 id="map-selected" aria-live="polite">{selected.display_name}</h2>
-    <p className="muted">{resourceTypeLabel(selected.resource_type)}</p>
+    <p><ResourceKind value={selected.resource_type} /></p>
     <p>Sinalizador manual: <strong>{selected.manual_power ? manualPowerLabels[selected.manual_power] : 'Não definido'}</strong></p>
     <Link className="resource-link" to={resourceUrl(selected)}>Abrir ficha de {selected.display_name}</Link>
     {selected.resource_type === 'virtual_machine' &&

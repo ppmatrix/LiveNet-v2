@@ -1,7 +1,8 @@
+import { ResourceKind } from '../components/ResourceKind';
 import { useCallback } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { ApiError, errorMessage } from '../api/client';
-import { administrativeStates, resourceTypeLabel, resourceTypes } from '../api/contracts';
+import { administrativeStates, resourceTypes } from '../api/contracts';
 import { getResources } from '../api/inventory';
 import { useRemote } from '../api/useRemote';
 import { ErrorNotice, Loading } from '../components/Feedback';
@@ -65,7 +66,7 @@ export function ResourcesPage() {
             <thead><tr><th scope="col">Nome</th><th scope="col">Tipo</th><th scope="col">Estado administrativo</th><th scope="col">Identificador</th></tr></thead>
             <tbody>{data.items.map(resource => <tr key={resource.id}>
               <td><Link className="resource-link" to={'/inventory/' + encodeURIComponent(resource.id)}>{resource.display_name}<span aria-hidden="true"> ↗</span></Link></td>
-              <td>{resourceTypeLabel(resource.resource_type)}</td>
+              <td><ResourceKind value={resource.resource_type} /></td>
               <td><ResourceState value={resource.administrative_state} /></td><td className="identifier">{resource.id}</td>
             </tr>)}</tbody>
           </table></div>}

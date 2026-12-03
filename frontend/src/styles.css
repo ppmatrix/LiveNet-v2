@@ -31,6 +31,26 @@ label { display: block; font-weight: 600; font-size: .8rem; color: #3a5359; marg
 input, select, textarea { border: 1px solid #c6d2d0; border-radius: 6px; background: white; color: #20373d; min-height: 44px; padding: 10px 12px; width: 100%; }
 .page-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .page-actions a.button { text-decoration: none; }
+.resource-kind, .inventory-map-node .resource-kind {
+  display: inline-block;
+  max-width: 100%;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--kind-bg, #edf0f2);
+  color: var(--kind-fg, #344650);
+  font-size: .82rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.resource-kind[data-kind="physical_host"]   { --kind-bg: #edf0f2; --kind-fg: #344650; }
+.resource-kind[data-kind="virtual_machine"] { --kind-bg: #edf0ff; --kind-fg: #343e77; }
+.resource-kind[data-kind="container"]       { --kind-bg: #faeaf3; --kind-fg: #73375d; }
+.resource-kind[data-kind="network_device"]  { --kind-bg: #e8f4f8; --kind-fg: #24566a; }
+.resource-kind[data-kind="storage_device"]  { --kind-bg: #f0f3df; --kind-fg: #4a5628; }
+.resource-kind[data-kind="iot_device"]      { --kind-bg: #faede7; --kind-fg: #743f34; }
+.resource-kind[data-kind="service"]         { --kind-bg: #faf2dd; --kind-fg: #6b4c23; }
+.resource-kind[data-kind="cluster"]         { --kind-bg: #f1eafb; --kind-fg: #543c77; }
+.resource-kind[data-kind="network"]         { --kind-bg: #e4f4ef; --kind-fg: #24594e; }
 .resource-form { max-width: 800px; }
 .resource-form fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 .resource-form fieldset > div { margin-bottom: 22px; }

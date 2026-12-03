@@ -1,7 +1,8 @@
+import { ResourceKind } from '../components/ResourceKind';
 import { useCallback, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { ApiError, errorMessage, invalidResponse } from '../api/client';
-import { manualPowerLabels, resourceTypeLabel, SSH_ALIAS } from '../api/contracts';
+import { manualPowerLabels, SSH_ALIAS } from '../api/contracts';
 import { getResource } from '../api/inventory';
 import { useRemote } from '../api/useRemote';
 import { ErrorNotice, Loading } from '../components/Feedback';
@@ -72,7 +73,7 @@ function ResourceDetailView({resourceId}:{resourceId:string}) {
     {resource && <div className="detail-grid">
       <section className="surface detail-panel"><h2>Informação geral</h2><dl>
         <div><dt>Identificador</dt><dd className="identifier">{resource.id}</dd></div>
-        <div><dt>Tipo de recurso</dt><dd>{resourceTypeLabel(resource.resource_type)}</dd></div>
+        <div><dt>Tipo de recurso</dt><dd><ResourceKind value={resource.resource_type} /></dd></div>
         <div><dt>Estado administrativo</dt><dd><ResourceState value={resource.administrative_state} /></dd></div>
         <div><dt>Sinalizador manual</dt><dd>{resource.manual_power ? manualPowerLabels[resource.manual_power] : 'Não definido'}</dd></div>
         <div><dt>Descrição</dt><dd className="preserve-lines">{resource.description || 'Sem descrição.'}</dd></div>
