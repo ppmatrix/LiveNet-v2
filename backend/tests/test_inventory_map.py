@@ -62,6 +62,49 @@ def test_map_reads_only_current_hosts_visible_on_both_ends(api, monkeypatch):
     assert get().status_code == get(f'/api/v1/inventory/resources/{uuid4()}/hosts').status_code == 404
 
 
+
+def test_overview_returns_only_visible_active_hosting_branches(api, monkeypatch):
+    s = api.s
+    client = api.login('isolated')
+    path = '/api/v1/inventory/map'
+    def read(using=client):
+        return using.get(path, base_url=ORIGIN)
+
+    assert read(api.app.test_client()).status_code == 401
+    assert read(api.client).status_code == 403
+    assert read().json == {'resources': [], 'edges': []}
+    pve01, cloudflare, pve02, vm, hidden = (uuid4() for _ in range(5))
+    guest = s.rid
+    with s.pg.admin.begin() as connection:
+        for rid, name in [(pve01, 'pve01'), (cloudflare, 'cloudflare'), (pve02, 'pve02'),
+                          (vm, 'eceng-final'), (hidden, 'Reservado')]:
+            sql(connection, """INSERT INTO inventory.resources
+                (id, resource_type, display_name, attributes, administrative_state, created_at, updated_at, row_version)
+                VALUES (:id, 'service', :name, '{}', 'active', now(), now(), 1)""", id=rid, name=name)
+        for source,target,kind,valid_from,valid_until in [
+            (pve01,cloudflare,'hosts',-2,None), (pve01,cloudflare,'hosts',-1,None),
+            (pve02,vm,'hosts',-1,None), (vm,guest,'hosts',-1,None),
+            (hidden,cloudflare,'hosts',-1,None), (vm,hidden,'hosts',-1,None),
+            (pve01,guest,'hosts',-2,-1), (cloudflare,vm,'hosts',1,None),
+            (vm,pve01,'depends_on',-1,None),
+        ]:
+            sql(connection, """INSERT INTO inventory.resource_relations
+                (id,source_resource_id,target_resource_id,relation_type,source_type,evidence,valid_from,valid_until)
+                VALUES(gen_random_uuid(),:source,:target,:kind,'manual','{"reference":"private fixture"}',
+                    now() + :start * interval '1 day', now() + :end * interval '1 day')""",
+                source=source,target=target,kind=kind,start=valid_from,end=valid_until)
+    access = api.app.extensions['inventory'].access
+    monkeypatch.setattr(access, 'read_scope', lambda _: Resource.id != hidden)
+
+    response = read()
+    assert response.status_code == 200
+    assert {row['id'] for row in response.json['resources']} == set(map(str, (pve01, cloudflare, pve02, vm, guest)))
+    assert {(edge['host_id'], edge['guest_id']) for edge in response.json['edges']} == {
+        (str(pve01), str(cloudflare)), (str(pve02), str(vm)), (str(vm), str(guest)),
+    }
+    assert 'private fixture' not in response.get_data(as_text=True)
+
+
 def test_existing_installation_can_add_just_map_select(api):
     s = api.s
     role = s.pg.settings.values['roles']['runtime']

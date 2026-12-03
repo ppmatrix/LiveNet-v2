@@ -12,10 +12,12 @@ function setup(roles: string[]) {
     if (url.pathname.endsWith('/inventory/resources/' + resource.id)) return json({
       ...resource, display_name: 'demo-vm', resource_type: 'virtual_machine',
     });
-    if (url.pathname.endsWith('/' + resource.id + '/hosts')) return json({ items: [{
-      ...resource, id: '272b1a76-a172-4314-a4fe-eef7b706bff3', display_name: 'pve02', resource_type: 'physical_host',
-    }] });
-    if (url.pathname.endsWith('/hosts')) return json({ items: [] });
+    if (url.pathname.endsWith('/inventory/map')) {
+      const vm = { ...resource, display_name: 'demo-vm', resource_type: 'virtual_machine' };
+      const host = { ...resource, id: '272b1a76-a172-4314-a4fe-eef7b706bff3',
+        display_name: 'pve02', resource_type: 'physical_host' };
+      return json({ resources: [host, vm], edges: [{ host_id: host.id, guest_id: vm.id }] });
+    }
     if (url.pathname.endsWith('/' + resource.id + '/proxmox')) return json({ state: 'not_configured' });
     if (url.pathname.endsWith('/proxmox/candidates')) return json({ items: [
       { vmid: 108, name: 'eceng-final', node: 'pve02' },
@@ -50,9 +52,9 @@ describe('Importação Proxmox', () => {
       .toHaveAttribute('href', '/inventory/' + resource.id);
     expect(screen.getByText(/relação de alojamento incompatível/)).toBeVisible();
     await userEvent.click(screen.getByRole('link', { name: 'Ver no Mapa' }));
-    expect(await screen.findByRole('button', { name: /pve02/ })).toBeVisible();
+    expect(await screen.findByRole('button', { name: /^pve02/ })).toBeVisible();
     expect(screen.getByRole('button', { name: /demo-vm/ })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByText('Aloja')).toBeVisible();
+    expect(screen.getByText(/^Alojado/)).toBeVisible();
   });
 
   it('uma conta de leitura consulta candidatos sem poder aprovar', async () => {

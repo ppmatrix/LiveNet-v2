@@ -150,6 +150,15 @@ def get_resource(resource_id):
     return jsonify(payload)
 
 
+@inventory_bp.get("/map")
+def get_hosting_map():
+    dependencies, identity = _caller()
+    scope = _read_scope(dependencies, identity)
+    with dependencies.open_session() as session, session.begin():
+        payload = service.hosting_map(session, scope)
+    return jsonify(payload)
+
+
 @inventory_bp.get("/resources/<resource_id>/hosts")
 def list_resource_hosts(resource_id):
     dependencies, identity = _caller()

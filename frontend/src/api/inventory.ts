@@ -59,12 +59,6 @@ export async function getResource(id: string, signal?: AbortSignal): Promise<Res
   return parseResource(await request('/inventory/resources/' + encodeURIComponent(id), { signal }));
 }
 
-export async function getResourceHosts(id: string, signal?: AbortSignal): Promise<Resource[]> {
-  const data = await request('/inventory/resources/' + encodeURIComponent(id) + '/hosts', { signal });
-  if (!isRecord(data) || !Array.isArray(data.items)) return invalidResponse();
-  return data.items.map(parseResource);
-}
-
 export type ProxmoxMetrics =
   | { state: 'not_configured' | 'unavailable' }
   | { state: 'available'; power_state: 'running' | 'stopped' | 'paused'; node: string; vmid: number;
@@ -116,4 +110,27 @@ export async function approveProxmoxCandidates(items: ProxmoxCandidate[]): Promi
     if (item.state === 'review' && typeof item.reason === 'string') return { vmid, state: 'review', reason: item.reason };
     return invalidResponse();
   });
+}
+
+export type MapResource = Pick<Resource, 'id' | 'display_name' | 'resource_type'>;
+export interface HostingMapData {
+  resources: MapResource[];
+  edges: { host_id: string; guest_id: string }[];
+}
+
+export async function getHostingMap(signal?: AbortSignal): Promise<HostingMapData> {
+  const data = await request('/inventory/map', { signal });
+  if (!isRecord(data) || !Array.isArray(data.resources) || !Array.isArray(data.edges)) return invalidResponse();
+  const resources: MapResource[] = data.resources.map(resource => {
+    if (!isRecord(resource) || typeof resource.id !== 'string'
+        || typeof resource.display_name !== 'string' || typeof resource.resource_type !== 'string') return invalidResponse();
+    return { id: resource.id, display_name: resource.display_name, resource_type: resource.resource_type };
+  });
+  const ids = new Set(resources.map(resource => resource.id));
+  const edges = data.edges.map(edge => {
+    if (!isRecord(edge) || typeof edge.host_id !== 'string' || typeof edge.guest_id !== 'string'
+        || !ids.has(edge.host_id) || !ids.has(edge.guest_id)) return invalidResponse();
+    return { host_id: edge.host_id, guest_id: edge.guest_id };
+  });
+  return { resources, edges };
 }

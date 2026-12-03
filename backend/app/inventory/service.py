@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 from sqlalchemy import func, or_, select
+from sqlalchemy.orm import aliased
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.audit.service import record_audit_event
@@ -45,6 +46,39 @@ def get_resource(session, scope, resource_id):
     return session.scalar(_scoped_query(scope).where(Resource.id == resource_id))
 
 
+def _active_hosting(now):
+    relation = ResourceRelation
+    return (
+        relation.relation_type == "hosts",
+        relation.valid_from <= now,
+        or_(relation.valid_until.is_(None), relation.valid_until > now),
+    )
+
+
+def hosting_map(session, scope):
+    # Apply the same inventory scope to each end. No edge or isolated name
+    # is revealed when either resource is outside the caller's scope.
+    visible = _scoped_query(scope).with_only_columns(Resource.id)
+    relation = ResourceRelation
+    host, guest = aliased(Resource), aliased(Resource)
+    rows = session.execute(
+        select(host.id, host.display_name, host.resource_type, guest.id, guest.display_name, guest.resource_type)
+        .select_from(relation)
+        .join(host, host.id == relation.source_resource_id)
+        .join(guest, guest.id == relation.target_resource_id)
+        .where(host.id.in_(visible), guest.id.in_(visible), *_active_hosting(func.statement_timestamp()))
+        .distinct()
+        .order_by(host.display_name, host.id, guest.display_name, guest.id)
+    )
+    resources, edges = {}, []
+    for host_id, host_name, host_type, guest_id, guest_name, guest_type in rows:
+        source, target = str(host_id), str(guest_id)
+        resources[source] = dict(id=source, display_name=host_name, resource_type=host_type)
+        resources[target] = dict(id=target, display_name=guest_name, resource_type=guest_type)
+        edges.append(dict(host_id=source, guest_id=target))
+    return dict(resources=list(resources.values()), edges=edges)
+
+
 def list_hosts(session, scope, resource_id):
     relation = ResourceRelation
     # Keep the target scope independent of the outer query's hosting resource.
@@ -59,9 +93,7 @@ def list_hosts(session, scope, resource_id):
         .where(
             target_visible,
             relation.target_resource_id == resource_id,
-            relation.relation_type == "hosts",
-            relation.valid_from <= now,
-            or_(relation.valid_until.is_(None), relation.valid_until > now),
+            *_active_hosting(now),
         )
         .order_by(Resource.display_name, Resource.id)
     )
