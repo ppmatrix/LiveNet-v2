@@ -2,8 +2,8 @@ import { useCallback, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { ApiError, errorMessage } from '../api/client';
-import { administrativeStates, resourceTypes } from '../api/contracts';
-import type { Resource } from '../api/contracts';
+import { administrativeStates, manualPowerLabels, resourceTypes, SSH_ALIAS } from '../api/contracts';
+import type { ManualPower, Resource } from '../api/contracts';
 import type { ResourceInput } from '../api/inventory';
 import { createResource, getResource, updateResource } from '../api/inventory';
 import { useRemote } from '../api/useRemote';
@@ -16,6 +16,10 @@ export function ResourceForm({ resource, candidateSave, onPendingChange }: { res
   const [name, setName] = useState(resource?.display_name || '');
   const [type, setType] = useState(resource?.resource_type || (candidateSave ? '' : 'virtual_machine'));
   const [description, setDescription] = useState(resource?.description || '');
+  const [notes, setNotes] = useState(resource?.notes ?? '');
+  const [manualPower, setManualPower] = useState<ManualPower | ''>(resource?.manual_power ?? '');
+  const [sshAlias, setSshAlias] = useState(resource?.ssh_alias ?? '');
+  const [aliasError, setAliasError] = useState(false);
   const [state, setState] = useState(resource?.administrative_state || 'active');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -29,7 +33,9 @@ export function ResourceForm({ resource, candidateSave, onPendingChange }: { res
     if (busy.current || blocked) return;
     const invalidName = !name.trim() || name.trim().length > 255;
     setNameError(invalidName);
-    if (invalidName) return;
+    const invalidAlias = Boolean(sshAlias) && !SSH_ALIAS.test(sshAlias);
+    setAliasError(invalidAlias);
+    if (invalidName || invalidAlias) return;
     if (!Object.hasOwn(resourceTypes,type)) { setError('Selecione o tipo de recurso após rever o candidato.'); return; }
     busy.current = true;
     onPendingChange?.(true);
@@ -37,7 +43,8 @@ export function ResourceForm({ resource, candidateSave, onPendingChange }: { res
     setError(null);
     try {
       const data = { display_name: name.trim(), resource_type: type,
-        description: description || null, administrative_state: state };
+        description: description || null, administrative_state: state,
+        ...(!candidateSave && { notes: notes || null, manual_power: manualPower || null, ssh_alias: sshAlias || null }) };
       const saved = candidateSave ? await candidateSave(data) : resource ? await updateResource(resource.id, data, resource.row_version) : await createResource(data);
       navigate('/inventory/' + encodeURIComponent(saved.id));
     } catch (failure) {
@@ -75,6 +82,22 @@ export function ResourceForm({ resource, candidateSave, onPendingChange }: { res
                 .map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
             <p className="context-note" id="administrative-state-help">O estado administrativo não indica a disponibilidade operacional do recurso.</p></div>
+          {!candidateSave && <>
+            <div><label htmlFor="resource-notes">Notas</label>
+              <textarea id="resource-notes" value={notes} onChange={event => setNotes(event.target.value)} rows={4} maxLength={10000} /></div>
+            <div><label htmlFor="resource-manual-power">Sinalizador manual</label>
+              <select id="resource-manual-power" value={manualPower} aria-describedby="resource-manual-power-help"
+                onChange={event => setManualPower(event.target.value as ManualPower | '')}>
+                <option value="">Não definido</option>
+                {Object.entries(manualPowerLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+              <p className="context-note" id="resource-manual-power-help">Indicação do operador, independente da disponibilidade observada.</p></div>
+            <div><label htmlFor="resource-ssh-alias">Alias SSH</label>
+              <input id="resource-ssh-alias" value={sshAlias} onChange={event => setSshAlias(event.target.value)}
+                maxLength={253} spellCheck={false} aria-invalid={aliasError} aria-describedby="resource-ssh-alias-help" />
+              <p className={aliasError ? 'field-error' : 'context-note'} id="resource-ssh-alias-help" role={aliasError ? 'alert' : undefined}>
+                {aliasError ? 'Indique um único alias, sem espaços, opções ou outros argumentos.' : 'Use o alias do OpenSSH do computador de administração.'}</p></div>
+          </>}
         </fieldset>
         <div className="page-actions"><button className="button" type="submit" disabled={pending || blocked}>{pending ? 'A guardar…' : 'Guardar recurso'}</button>
           <button className="button button-secondary" type="button" disabled={pending} onClick={() => navigate(cancelTo)}>Cancelar</button></div>

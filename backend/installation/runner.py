@@ -289,7 +289,8 @@ def reconcile(settings):
             require(record['kind'] in {'provision','grants','initial-user','discovery-schema'},'UNKNOWN_OPERATION_KIND')
             if record['kind']=='provision':state=provision_state(connection,settings)
             elif record['kind']=='grants':
-                state=grants_state(connection,settings,include_map='resource_relations_read' in record['after'])
+                state=grants_state(connection,settings,include_map='resource_relations_read' in record['after'],
+                                   include_details='resource_details_update' in record['after'])
             elif record['kind']=='discovery-schema':state=discovery_schema_state(connection,settings)
             else:state=seed_state(connection,record)
         if state == record['after']: outcome = 'RECONCILED_COMMITTED'

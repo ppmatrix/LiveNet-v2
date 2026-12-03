@@ -57,6 +57,7 @@ def inventory_map(session, scope):
     # Use one snapshot of the caller's scope for the tree and its unlinked resources.
     visible = _scoped_query(scope).with_only_columns(
         Resource.id, Resource.display_name, Resource.resource_type,
+        Resource.attributes["manual_power"].as_string().label("manual_power"),
     ).cte("map_resources")
     relation = ResourceRelation
     links = (
@@ -70,15 +71,15 @@ def inventory_map(session, scope):
         .subquery()
     )
     rows = session.execute(
-        select(visible.c.id, visible.c.display_name, visible.c.resource_type,
+        select(visible.c.id, visible.c.display_name, visible.c.resource_type, visible.c.manual_power,
                links.c.target_resource_id, links.c.target_type, links.c.relation_type)
         .outerjoin(links, links.c.source_resource_id == visible.c.id)
         .order_by(visible.c.display_name, visible.c.id, links.c.target_resource_id, links.c.relation_type)
     )
     resources, edges = {}, {}
-    for resource_id, name, resource_type, target_id, target_type, kind in rows:
+    for resource_id, name, resource_type, manual_power, target_id, target_type, kind in rows:
         source = str(resource_id)
-        resources[source] = dict(id=source, display_name=name, resource_type=resource_type)
+        resources[source] = dict(id=source, display_name=name, resource_type=resource_type, manual_power=manual_power)
         if target_id is None:
             continue
         target = str(target_id)
@@ -122,7 +123,7 @@ def create_resource(session, data, identity):
     resource = Resource(
         id=uuid4(), resource_type=data["resource_type"],
         display_name=data["display_name"], description=data["description"],
-        attributes=dict(data["attributes"]), administrative_state=data.get("administrative_state", "active"),
+        attributes={k: v for k, v in data["attributes"].items() if v is not None}, administrative_state=data.get("administrative_state", "active"),
         created_at=now, updated_at=now, archived_at=None, row_version=1,
     )
     session.add(resource)
@@ -150,12 +151,26 @@ def update_resource(session, scope, resource_id, data, identity):
     before = {key: getattr(resource, key) for key in fields}
     for key in fields:
         setattr(resource, key, data[key])
+    attributes = dict(resource.attributes)
+    changed_details = []
+    for key, value in data.get("attributes", {}).items():
+        if attributes.get(key) != value:
+            changed_details.append(key)
+        if value is None:
+            attributes.pop(key, None)
+        else:
+            attributes[key] = value
+    if attributes != resource.attributes:
+        resource.attributes = attributes
     resource.updated_at = datetime.now(timezone.utc)
+    changes = {"before": before, "after": {key: data[key] for key in fields}}
+    if changed_details:
+        changes["edited_details"] = changed_details
     # Resource's existing version_id_col makes flush perform a version-checked
     # UPDATE and increment row_version. StaleDataError aborts a concurrent write.
     record_audit_event(session, actor_type=identity.actor_type, actor_id=identity.actor_id,
         action="inventory.resource.updated", entity_type="inventory.resource",
         entity_id=resource.id, outcome="success",
-        changes={"before": before, "after": {key: data[key] for key in fields}})
+        changes=changes)
     session.flush()
     return resource

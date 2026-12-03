@@ -1,7 +1,7 @@
 import { useCallback, useId, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { ApiError, errorMessage } from '../api/client';
-import { resourceTypeLabel } from '../api/contracts';
+import { manualPowerLabels, resourceTypeLabel } from '../api/contracts';
 import { getInventoryMap, getResource, type InventoryMapData, type MapEdge, type MapRelation, type MapResource } from '../api/inventory';
 import { getChecks, type Check } from '../api/monitoring';
 import { useRemote } from '../api/useRemote';
@@ -204,6 +204,7 @@ function MapDetail({ selected }: { selected: MapResource }) {
   return <section className="surface detail-panel inventory-map-detail" aria-labelledby="map-selected">
     <h2 id="map-selected" aria-live="polite">{selected.display_name}</h2>
     <p className="muted">{resourceTypeLabel(selected.resource_type)}</p>
+    <p>Sinalizador manual: <strong>{selected.manual_power ? manualPowerLabels[selected.manual_power] : 'Não definido'}</strong></p>
     <Link className="resource-link" to={resourceUrl(selected)}>Abrir ficha de {selected.display_name}</Link>
     {selected.resource_type === 'virtual_machine' &&
       <ResourceProxmoxSection key={'proxmox-' + selected.id} resourceId={selected.id} compact />}

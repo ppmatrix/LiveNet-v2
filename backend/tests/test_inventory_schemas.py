@@ -121,3 +121,12 @@ def test_uuid_and_serialization():
     assert result["created_at"] == "2026-01-01T00:00:00Z"
     assert result["archived_at"] is None
     assert result["row_version"] == 1
+
+
+@pytest.mark.parametrize('alias', ['-F', 'a -v', 'a;dir', 'server@user', 'ssh://host', 'host\n', 'x' * 254])
+def test_ssh_alias_accepts_only_one_destination(alias):
+    payload = dict(resource_type='service', display_name='Host', description=None,
+                   administrative_state='active', row_version=1)
+    with pytest.raises(InventoryValidationError):
+        validate_update(payload | {'ssh_alias': alias})
+    assert validate_update(payload | {'ssh_alias': 'host_01.lan'})['attributes']['ssh_alias'] == 'host_01.lan'

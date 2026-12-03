@@ -1,9 +1,12 @@
 """Map reads through the normal API and runtime role on disposable PostgreSQL."""
+import json
+from datetime import datetime, timezone
 from uuid import uuid4
 
 from app.inventory.models import Resource
-from installation.admin import grant_inventory_map
-from test_monitoring_storage import pg, sql, store
+from installation.admin import grant_inventory_details, grant_inventory_map
+from test_monitoring_storage import WORKER, claim, create, enable, leader, pg, sql, store
+from test_security_api import csrf
 from test_security_rbac import ORIGIN, api, migrated, migrated_policy, password_hash
 
 
@@ -73,7 +76,7 @@ def test_overview_returns_only_visible_active_hosting_branches(api, monkeypatch)
     assert read(api.app.test_client()).status_code == 401
     assert read(api.client).status_code == 403
     assert read().json == {'resources': [
-        {'id': str(s.rid), 'display_name': 'isolated fixture', 'resource_type': 'service'},
+        {'id': str(s.rid), 'display_name': 'isolated fixture', 'resource_type': 'service', 'manual_power': None},
     ], 'edges': []}
     network, cluster, pve01, cloudflare, pve02, vm, tensor, windows, nas, hidden = (uuid4() for _ in range(10))
     guest = s.rid
@@ -145,3 +148,80 @@ def test_existing_installation_can_add_just_map_select(api):
     finally:
         if not privileges()[0]:
             grant_inventory_map(s.pg.settings)
+
+
+def test_operator_details_survive_reads_and_do_not_change_eceng_check(api):
+    s = api.s
+    runtime = s.pg.settings.values["roles"]["runtime"]
+    with s.pg.admin.begin() as connection:
+        connection.exec_driver_sql(
+            f'REVOKE UPDATE(attributes) ON inventory.resources FROM {runtime}'
+        )
+        sql(connection, """UPDATE inventory.resources SET display_name='ecEng', resource_type='container',
+            attributes=jsonb_build_object('legacy',true) WHERE id=:r""", r=s.rid)
+        s.identifier = uuid4()
+        sql(connection, """INSERT INTO inventory.resource_identifiers
+                (id,resource_id,identifier_type,identifier_value,normalized_value,namespace,source_type,
+                 first_seen_at,last_seen_at,verification_status,evidence,valid_from,created_at,updated_at)
+                VALUES (:id,:r,'ipv4','10.10.77.160','10.10.77.160','lab','manual',
+                        now(),now(),'unverified','{}',now(),now(),now())""", id=s.identifier, r=s.rid)
+        sql(connection, "UPDATE network_control.control SET policy=CAST(:policy AS jsonb)",
+            policy=json.dumps({"lab": {"networks": ["10.10.77.160/32"], "ports": [443]}}))
+        sql(connection, """INSERT INTO security.global_role_grants VALUES(:id,:u,'monitoring_operator',
+            'global',NULL,clock_timestamp()),(:editor,:u,'monitoring_editor','global',NULL,clock_timestamp())""",
+            id=uuid4(), editor=uuid4(), u=s.actor)
+
+    assert grant_inventory_details(s.pg.settings) == {"state": "CONFIRMED"}
+    check = create(s, port=443)["id"]
+    enable(s, check)
+    worker = leader(s)
+    for _ in range(2):
+        admitted, run, operation = claim(s, worker, check)
+        assert admitted["status"] == "admitted"
+        s.call('network_control.start_operation', o=operation, i=worker.id, _role=WORKER)
+        assert s.call('monitoring.complete_run', r=run, o=operation, i=worker.id,
+                      result=uuid4(), code='connected', t=datetime.now(timezone.utc),
+                      duration=1, _role=WORKER) == 'applied'
+
+    client = api.login('isolated')
+    path = f'/api/v1/inventory/resources/{s.rid}'
+    headers = {'Origin': ORIGIN, 'X-CSRF-Token': csrf(client)}
+
+    def get():
+        return client.get(path, base_url=ORIGIN).json
+
+    def patch(version, **details):
+        return client.patch(path, base_url=ORIGIN, headers=headers,
+                            json=dict(resource_type='container', display_name='ecEng', description=None,
+                                      administrative_state='active', row_version=version, **details))
+
+    def monitor_snapshot():
+        with s.pg.admin.connect() as c:
+            return tuple(sql(c, query).all() for query in (
+                "SELECT * FROM monitoring.checks",
+                "SELECT * FROM monitoring.states",
+                "SELECT * FROM monitoring.results ORDER BY id",
+            ))
+
+    before = monitor_snapshot()
+    assert get()['notes'] is get()['manual_power'] is get()['ssh_alias'] is None
+    assert patch(1, notes='Linha 1\nLinha 2', manual_power='off', ssh_alias='eceng-final').status_code == 200
+    assert get()['notes'] == 'Linha 1\nLinha 2' and get()['ssh_alias'] == 'eceng-final'
+    entry = client.get('/api/v1/inventory/map', base_url=ORIGIN).json['resources'][0]
+    assert entry == dict(id=str(s.rid), display_name='ecEng', resource_type='container', manual_power='off')
+    assert patch(1, notes='rascunho antigo').status_code == 409
+    assert patch(2, notes='Notas revistas', manual_power='on').status_code == 200
+    assert get()['notes'] == 'Notas revistas' and get()['manual_power'] == 'on'
+    assert patch(3, notes=None, manual_power=None, ssh_alias=None).status_code == 200
+    current = get()
+    assert current['notes'] is current['manual_power'] is current['ssh_alias'] is None
+    assert current['attributes'] == {'legacy': True} and current['administrative_state'] == 'active'
+    assert monitor_snapshot() == before
+    assert client.patch(path, base_url=ORIGIN, headers=headers,
+                        json=dict(resource_type='container', display_name='ecEng', description=None,
+                                  administrative_state='active', row_version=4, ssh_alias='--invalid')).status_code == 400
+    with s.pg.admin.begin() as connection:
+        sql(connection, "DELETE FROM security.global_role_grants WHERE user_id=:id AND role='inventory_editor'",
+            id=s.actor)
+    assert get()['id'] == str(s.rid)
+    assert patch(4, notes='Sem permissão').status_code == 403

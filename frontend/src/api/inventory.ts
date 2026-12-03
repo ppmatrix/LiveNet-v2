@@ -1,8 +1,8 @@
 import { invalidResponse, isRecord, request } from './client';
-import type { Resource, ResourcePage } from './contracts';
+import type { Resource, ResourceDetails, ResourcePage } from './contracts';
 import { getCsrf } from './auth';
 
-export interface ResourceInput {
+export interface ResourceInput extends ResourceDetails {
   display_name: string;
   resource_type: string;
   description: string | null;
@@ -19,6 +19,12 @@ export async function updateResource(id: string, data: ResourceInput, version: n
   }));
 }
 
+function manualPower(value: unknown) {
+  if (value === 'on' || value === 'off') return value;
+  if (value == null) return null;
+  return invalidResponse();
+}
+
 function nullableString(value: unknown): value is string | null {
   return value === null || typeof value === 'string';
 }
@@ -30,7 +36,9 @@ export function parseResource(data: unknown): Resource {
       || !nullableString(data.created_at) || !nullableString(data.updated_at)
       || !nullableString(data.archived_at) || !Number.isSafeInteger(data.row_version)
       || (data.row_version as number) < 1) return invalidResponse();
-  return data as unknown as Resource;
+  if ((data.notes !== undefined && !nullableString(data.notes))
+      || (data.ssh_alias !== undefined && !nullableString(data.ssh_alias))) return invalidResponse();
+  return { ...data, manual_power: manualPower(data.manual_power) } as unknown as Resource;
 }
 
 export interface ResourceQuery {
@@ -147,7 +155,7 @@ export async function approveProxmoxCandidates(items: ProxmoxCandidate[], topolo
   return { items: approvals, topology: parseTopologyResult(data.topology) };
 }
 
-export type MapResource = Pick<Resource, 'id' | 'display_name' | 'resource_type'>;
+export type MapResource = Pick<Resource, 'id' | 'display_name' | 'resource_type' | 'manual_power'>;
 export type MapRelation = 'hosts' | 'member_of' | 'connected_to';
 export interface MapEdge {
   parent_id: string;
@@ -165,7 +173,8 @@ export async function getInventoryMap(signal?: AbortSignal): Promise<InventoryMa
   const resources: MapResource[] = data.resources.map(resource => {
     if (!isRecord(resource) || typeof resource.id !== 'string'
         || typeof resource.display_name !== 'string' || typeof resource.resource_type !== 'string') return invalidResponse();
-    return { id: resource.id, display_name: resource.display_name, resource_type: resource.resource_type };
+    return { id: resource.id, display_name: resource.display_name, resource_type: resource.resource_type,
+      manual_power: manualPower(resource.manual_power) };
   });
   const ids = new Set(resources.map(resource => resource.id));
   const edges: MapEdge[] = data.edges.map(edge => {

@@ -6,7 +6,7 @@ import type { InventoryMapData } from '../api/inventory';
 import type { Check } from '../api/monitoring';
 import { renderApp } from '../test/renderApp';
 
-const eceng = { ...resource, display_name: 'ecEng', resource_type: 'container' };
+const eceng = { ...resource, display_name: 'ecEng', resource_type: 'container', manual_power: 'off' as const };
 const host = { ...resource, id: '272b1a76-a172-4314-a4fe-eef7b706bff3', display_name: 'Alojador de teste' };
 const check: Check = {
   id: 'check-test', resource_id: eceng.id, identifier_id: 'identifier-test', namespace: 'test',
@@ -87,6 +87,7 @@ describe('Mapa do Inventário', () => {
     expect(await screen.findByText('Sem relações no mapa.')).toBeVisible();
     expect(await screen.findByText('TCP 192.0.2.1:443')).toBeVisible();
     expect(screen.getByText('Disponível')).toBeVisible();
+    expect(screen.getByText('Off')).toBeVisible();
     expect(screen.getByText('Atual')).toBeVisible();
     expect(document.querySelector('time')).toHaveAttribute('datetime', check.last_result?.completed_at);
   });

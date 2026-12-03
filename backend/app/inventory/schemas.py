@@ -12,6 +12,11 @@ RESOURCE_TYPES = frozenset({
 ADMINISTRATIVE_STATES = frozenset({"active", "maintenance", "disabled", "archived"})
 EDITABLE_STATES = ADMINISTRATIVE_STATES - {"archived"}
 
+DETAIL_FIELDS = ("notes", "manual_power", "ssh_alias")
+MANUAL_POWER = ("on", "off")
+SSH_ALIAS = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,252}")
+EDITABLE_FIELDS = {"resource_type", "display_name", "description", "administrative_state"}
+
 
 class InventoryValidationError(ValueError):
     pass
@@ -20,7 +25,7 @@ class InventoryValidationError(ValueError):
 def validate_creation(payload):
     if not isinstance(payload, dict):
         raise InventoryValidationError("O corpo JSON deve ser um objeto.")
-    if set(payload) - {"resource_type", "display_name", "description", "attributes", "administrative_state"}:
+    if set(payload) - (EDITABLE_FIELDS | {"attributes", *DETAIL_FIELDS}):
         raise InventoryValidationError("O corpo contém campos não permitidos.")
     resource_type = payload.get("resource_type")
     if not isinstance(resource_type, str) or resource_type not in RESOURCE_TYPES:
@@ -35,7 +40,7 @@ def validate_creation(payload):
     if not isinstance(attributes, dict) or attributes:
         raise InventoryValidationError("attributes apenas admite um objeto vazio nesta fase.")
     result = {"resource_type": resource_type, "display_name": name.strip(),
-              "description": description, "attributes": {}}
+              "description": description, "attributes": _validate_details(payload)}
     if "administrative_state" in payload:
         state = payload["administrative_state"]
         if not isinstance(state, str) or state not in EDITABLE_STATES:
@@ -44,16 +49,40 @@ def validate_creation(payload):
     return result
 
 
+def _validate_details(payload):
+    details = {}
+    for key in DETAIL_FIELDS:
+        if key not in payload:
+            continue
+        value = payload[key]
+        if value is None or value == "":
+            details[key] = None
+        elif key == "notes" and isinstance(value, str) and len(value) <= 10000 and "\x00" not in value:
+            details[key] = value if value.strip() else None
+        elif key == "manual_power" and value in MANUAL_POWER:
+            details[key] = value
+        elif key == "ssh_alias" and isinstance(value, str) and SSH_ALIAS.fullmatch(value):
+            details[key] = value
+        else:
+            raise InventoryValidationError({
+                "notes": "Indique notas em texto com até 10 000 caracteres.",
+                "manual_power": "O sinalizador manual deve ser On, Off ou Não definido.",
+                "ssh_alias": "Indique um único alias SSH, sem espaços, opções ou outros argumentos.",
+            }[key])
+    return details
+
+
 def validate_update(payload):
-    if not isinstance(payload, dict) or set(payload) != {
-        "resource_type", "display_name", "description", "administrative_state", "row_version",
-    }:
-        raise InventoryValidationError("Indique os quatro campos editáveis e a versão do registo.")
+    required = EDITABLE_FIELDS | {"row_version"}
+    if (not isinstance(payload, dict) or not required <= payload.keys()
+            or payload.keys() - (required | set(DETAIL_FIELDS))):
+        raise InventoryValidationError("Indique os campos editáveis e a versão do registo.")
     version = payload["row_version"]
     if type(version) is not int or not 1 <= version < 2147483647:
         raise InventoryValidationError("Versão do registo inválida.")
     data = validate_creation({key: value for key, value in payload.items() if key != "row_version"})
-    data.pop("attributes")
+    if not data["attributes"]:
+        del data["attributes"]
     return {**data, "row_version": version}
 
 
@@ -98,11 +127,12 @@ def _timestamp(value):
 
 
 def serialize_resource(resource):
+    attributes = {key: value for key, value in resource.attributes.items() if key not in DETAIL_FIELDS}
     return {
         "id": str(resource.id), "resource_type": resource.resource_type,
         "display_name": resource.display_name, "description": resource.description,
         "administrative_state": resource.administrative_state,
-        "attributes": resource.attributes, "created_at": _timestamp(resource.created_at),
+        "attributes": attributes, **{key: resource.attributes.get(key) for key in DETAIL_FIELDS}, "created_at": _timestamp(resource.created_at),
         "updated_at": _timestamp(resource.updated_at),
         "archived_at": _timestamp(resource.archived_at), "row_version": resource.row_version,
     }

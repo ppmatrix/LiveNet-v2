@@ -156,8 +156,12 @@ PROXMOX_RELATION_CHECK = (
     " AND has_column_privilege(:role,'inventory.resource_relations','updated_at','UPDATE')"
 )
 
+RESOURCE_DETAILS_GRANT = 'GRANT UPDATE(attributes) ON TABLE inventory.resources TO {runtime}'
+RESOURCE_DETAILS_CHECK = "has_column_privilege(:role,'inventory.resources','attributes','UPDATE')"
+
 RUNTIME_GRANTS=(
     RELATIONS_READ_GRANT,
+    RESOURCE_DETAILS_GRANT,
     'GRANT USAGE ON SCHEMA inventory,audit,security TO {runtime}',
     'GRANT SELECT,INSERT ON TABLE inventory.resources TO {runtime}',
     'GRANT UPDATE(resource_type,display_name,description,administrative_state,updated_at,row_version) ON TABLE inventory.resources TO {runtime}',
@@ -177,7 +181,7 @@ RUNTIME_GRANTS=(
 ) + IDENTIFIER_GRANTS
 
 
-def grants_state(connection,settings,*,include_map=False):
+def grants_state(connection,settings,*,include_map=False,include_details=False):
     role=settings.values['roles']['runtime']
     tests={
         'resources_read':"has_table_privilege(:role,'inventory.resources','SELECT')",
@@ -206,34 +210,46 @@ def grants_state(connection,settings,*,include_map=False):
     }
     if include_map:
         tests['resource_relations_read'] = RELATIONS_READ_CHECK
+    if include_details:
+        tests['resource_details_update'] = RESOURCE_DETAILS_CHECK
     return dict(connection.execute(text('SELECT '+','.join(sql+' AS '+key for key,sql in tests.items())),dict(role=role)).mappings().one())
 
 
 def grant_inventory_map(settings, *, proxmox_import=False):
     """Grant Map reads, optionally enabling the Proxmox relation writes."""
-    from installation.monitoring_storage import storage_revisions
-    from installation.rbac_contract import SECURITY_REVISIONS
-
-    require(not Journal(settings).marker.exists(), 'RECONCILE_PREVIOUS_OPERATION_FIRST')
-    role = settings.values['roles']['runtime']
     grants_to_apply = (RELATIONS_READ_GRANT,)
     relation_check = RELATIONS_READ_CHECK
     if proxmox_import:
         grants_to_apply += PROXMOX_RELATION_GRANTS
         relation_check += ' AND ' + PROXMOX_RELATION_CHECK
-    check = text('SELECT ' + relation_check)
+    return _grant_inventory_permissions(settings, grants_to_apply, relation_check, 'INVENTORY_MAP')
+
+
+def grant_inventory_details(settings):
+    return _grant_inventory_permissions(
+        settings, (RESOURCE_DETAILS_GRANT,), RESOURCE_DETAILS_CHECK, 'INVENTORY_DETAILS',
+    )
+
+
+def _grant_inventory_permissions(settings, statements, privilege_check, diagnostic_prefix):
+    from installation.monitoring_storage import storage_revisions
+    from installation.rbac_contract import SECURITY_REVISIONS
+
+    require(not Journal(settings).marker.exists(), 'RECONCILE_PREVIOUS_OPERATION_FIRST')
+    role = settings.values['roles']['runtime']
+    check = text('SELECT ' + privilege_check)
     with locked(settings, 'admin') as (connection, _):
         with connection.begin():
             current = storage_revisions(connection)
             require(current['application'] == 'd003a01a7230' and
-                    current['security'] in SECURITY_REVISIONS, 'INVENTORY_MAP_WRONG_REVISION')
+                    current['security'] in SECURITY_REVISIONS, diagnostic_prefix + '_WRONG_REVISION')
             runtime_privileges(connection, settings)
             name = connection.dialect.identifier_preparer.quote(role)
-            for statement in grants_to_apply:
+            for statement in statements:
                 connection.execute(text(statement.format(runtime=name))).close()
         with settings.connect('admin') as fresh:
             identity(fresh, settings, 'admin')
-            require(fresh.execute(check, {'role': role}).scalar_one(), 'INVENTORY_MAP_GRANT_UNCONFIRMED')
+            require(fresh.execute(check, {'role': role}).scalar_one(), diagnostic_prefix + '_GRANT_UNCONFIRMED')
     return {'state': 'CONFIRMED'}
 
 
@@ -244,16 +260,16 @@ def grants(settings):
         try:
             require(revisions(connection)==dict(application=APPLICATION_TARGET,security=SECURITY_TARGET),'MIGRATE_FIRST')
             runtime_privileges(connection,settings)
-            before=grants_state(connection,settings,include_map=True);after={key:True for key in before}
+            before=grants_state(connection,settings,include_map=True,include_details=True);after={key:True for key in before}
             record=journal.begin('grants',target,before,after)
             name=connection.dialect.identifier_preparer.quote(settings.values['roles']['runtime'])
             for sql in RUNTIME_GRANTS:connection.execute(text(sql.format(runtime=name))).close()
-            require(grants_state(connection,settings,include_map=True)==after,'RUNTIME_GRANT_MISMATCH')
+            require(grants_state(connection,settings,include_map=True,include_details=True)==after,'RUNTIME_GRANT_MISMATCH')
             sent=True;journal.finish(record,'COMMIT_INTENT');tx.commit()
             fresh=settings.connect('admin')
             try:
                 identity(fresh,settings,'admin')
-                require(grants_state(fresh,settings,include_map=True)==after,'RUNTIME_GRANT_UNCERTAIN')
+                require(grants_state(fresh,settings,include_map=True,include_details=True)==after,'RUNTIME_GRANT_UNCERTAIN')
             finally:fresh.close()
             journal.finish(record,'CONFIRMED')
             return dict(state='CONFIRMED',operation_id=record['operation_id'])

@@ -57,6 +57,46 @@ describe('criação e edição de recursos', () => {
     expect(writes).toHaveLength(2);
   });
 
+  it('edita e limpa notas, sinalizador e alias, e copia o comando local', async () => {
+    const interaction = userEvent.setup();
+    let saved = { ...resource };
+    const http = editorHttp((_, options) => {
+      if (options.method === 'PATCH') {
+        const { row_version, ...changes } = JSON.parse(String(options.body));
+        saved = { ...saved, ...changes, row_version: row_version + 1 };
+      }
+      return json(saved);
+    });
+    renderApp('/inventory/' + resource.id);
+    await screen.findByText('Sem notas.');
+    await interaction.click(screen.getByRole('link', { name: 'Editar' }));
+    expect(await screen.findByLabelText('Notas')).toHaveValue('');
+    await interaction.type(screen.getByLabelText('Notas'), 'Primeira linha{enter}Segunda linha');
+    await interaction.selectOptions(screen.getByLabelText('Sinalizador manual'), 'off');
+    await interaction.type(screen.getByLabelText('Alias SSH'), 'ssh -F');
+    await interaction.click(screen.getByRole('button', { name: 'Guardar recurso' }));
+    expect(screen.getByLabelText('Alias SSH')).toHaveAttribute('aria-invalid', 'true');
+    expect(http.mock.calls.some(([, options]) => options?.method === 'PATCH')).toBe(false);
+    await interaction.clear(screen.getByLabelText('Alias SSH'));
+    await interaction.type(screen.getByLabelText('Alias SSH'), 'pve02-admin');
+    await interaction.click(screen.getByRole('button', { name: 'Guardar recurso' }));
+    expect(await screen.findByText('Primeira linha Segunda linha')).toBeVisible();
+    expect(screen.getByText('Off')).toBeVisible();
+    expect(screen.getByText('ssh pve02-admin')).toBeVisible();
+    await interaction.click(screen.getByRole('button', { name: 'Copiar comando' }));
+    expect(await navigator.clipboard.readText()).toBe('ssh pve02-admin');
+    expect(await screen.findByText('Comando copiado.')).toBeVisible();
+    await interaction.click(screen.getByRole('link', { name: 'Editar' }));
+    expect(await screen.findByLabelText('Notas')).toHaveValue('Primeira linha\nSegunda linha');
+    await interaction.clear(screen.getByLabelText('Notas'));
+    await interaction.selectOptions(screen.getByLabelText('Sinalizador manual'), '');
+    await interaction.clear(screen.getByLabelText('Alias SSH'));
+    await interaction.click(screen.getByRole('button', { name: 'Guardar recurso' }));
+    expect(await screen.findByText('Sem notas.')).toBeVisible();
+    expect(screen.getByText('Não definido')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Copiar comando' })).not.toBeInTheDocument();
+  });
+
   it('valida nome vazio sem enviar e permite cancelar', async () => {
     const http = editorHttp(() => json(page()));
     renderApp('/inventory/new');

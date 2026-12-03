@@ -4,7 +4,19 @@ export interface User {
   roles: string[];
 }
 
-export interface Resource {
+export type ManualPower = 'on' | 'off';
+
+export interface ResourceDetails {
+  notes?: string | null;
+  manual_power?: ManualPower | null;
+  ssh_alias?: string | null;
+}
+
+export const manualPowerLabels = { on: 'On', off: 'Off' };
+
+export const SSH_ALIAS = /^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$/;
+
+export interface Resource extends ResourceDetails {
   id: string;
   resource_type: string;
   display_name: string;
