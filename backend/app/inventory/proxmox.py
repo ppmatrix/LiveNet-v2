@@ -15,6 +15,7 @@ TIMEOUT_SECONDS = 3
 MAX_RESPONSE_BYTES = 1024 * 1024
 VM_IDENTIFIER = "proxmox_qemu"
 NODE_IDENTIFIER = "proxmox_node"
+CLUSTER_IDENTIFIER = "proxmox_cluster"
 SOURCE = "proxmox"
 
 
@@ -162,6 +163,20 @@ class Cluster:
                 raise Unavailable
             candidates[vmid] = Candidate(vmid, name.strip(), node)
         return candidates
+
+    def nodes(self):
+        data = self._get("/cluster/resources?type=node")
+        if not isinstance(data, list):
+            raise Unavailable
+        nodes = set()
+        for row in data:
+            if not isinstance(row, dict) or row.get("type") != "node":
+                raise Unavailable
+            node = row.get("node")
+            if not valid_node(node) or node in nodes:
+                raise Unavailable
+            nodes.add(node)
+        return sorted(nodes)
 
     def observe(self, node, vmid):
         data = self._get(f"/nodes/{node}/qemu/{vmid}/status/current")

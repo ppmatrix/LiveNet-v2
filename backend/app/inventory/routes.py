@@ -223,10 +223,12 @@ def list_proxmox_candidates():
     dependencies, identity = _caller()
     _read_scope(dependencies, identity)
     try:
-        items = [candidate.public() for candidate in _import_cluster().candidates().values()]
+        cluster = _import_cluster()
+        items = [candidate.public() for candidate in cluster.candidates().values()]
+        topology = dict(cluster_id=cluster.cluster_id, nodes=cluster.nodes())
     except Unavailable:
         raise InventoryHTTPError(503, "proxmox_unavailable", "Não foi possível consultar o Proxmox.") from None
-    response = jsonify(items=sorted(items, key=lambda item: item["vmid"]))
+    response = jsonify(items=sorted(items, key=lambda item: item["vmid"]), topology=topology)
     response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -245,9 +247,12 @@ def approve_proxmox_candidates():
         raise InventoryHTTPError(403, "forbidden", "Operação não permitida.")
     request.max_content_length = 16384
     payload = request.get_json()
-    items = payload.get("items") if isinstance(payload, dict) and set(payload) == {"items"} else None
-    if not isinstance(items, list) or not 1 <= len(items) <= 20:
-        raise InventoryValidationError("Selecione entre 1 e 20 candidatos.")
+    if not isinstance(payload, dict) or set(payload) - {"items", "topology"}:
+        raise InventoryValidationError("Importação Proxmox inválida.")
+    topology = _validate_proxmox_topology(payload["topology"], valid_node) if "topology" in payload else None
+    items = payload.get("items")
+    if not isinstance(items, list) or len(items) > 20 or not (items or topology):
+        raise InventoryValidationError("Selecione até 20 candidatos ou aprove a topologia.")
     selection = []
     for item in items:
         if (not isinstance(item, dict) or set(item) != {"vmid", "node", "name"}
@@ -260,10 +265,30 @@ def approve_proxmox_candidates():
     try:
         cluster = _import_cluster()
         with dependencies.open_session() as session, session.begin():
-            results = approve(session, dependencies.access, identity, and_(read_scope, edit_scope), cluster, selection)
+            results, outcome = approve(
+                session, dependencies.access, identity, and_(read_scope, edit_scope), cluster, selection, topology,
+            )
     except Unavailable:
         raise InventoryHTTPError(503, "proxmox_unavailable", "Não foi possível consultar o Proxmox.") from None
-    return jsonify(items=results)
+    return jsonify(items=results, topology=outcome) if topology else jsonify(items=results)
+
+
+def _validate_proxmox_topology(value, valid_node):
+    if (not isinstance(value, dict)
+            or set(value) - {"cluster_id", "nodes", "cluster_resource_id", "node_resource_ids", "network_resource_id"}
+            or not isinstance(value.get("cluster_id"), str) or not 1 <= len(value["cluster_id"]) <= 63
+            or not isinstance(value.get("nodes"), list) or not value["nodes"]
+            or not all(map(valid_node, value["nodes"])) or len(set(value["nodes"])) != len(value["nodes"])):
+        raise InventoryValidationError("Topologia Proxmox inválida.")
+    nodes = value.get("node_resource_ids", {})
+    if not isinstance(nodes, dict) or not nodes.keys() <= set(value["nodes"]):
+        raise InventoryValidationError("Associação de nó Proxmox inválida.")
+    parsed = dict(cluster_id=value["cluster_id"], nodes=sorted(value["nodes"]),
+                  node_resource_ids={name: validate_resource_id(id_) for name, id_ in nodes.items()})
+    for key in ("cluster_resource_id", "network_resource_id"):
+        if key in value:
+            parsed[key] = validate_resource_id(value[key])
+    return parsed
 
 
 @inventory_bp.post("/resources")

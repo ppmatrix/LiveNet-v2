@@ -86,22 +86,56 @@ export type ProxmoxApproval =
   | { vmid: number; state: 'approved'; resource_id: string; node_resource_id: string }
   | { vmid: number; state: 'review'; reason: string };
 
-export async function listProxmoxCandidates(signal?: AbortSignal): Promise<ProxmoxCandidate[]> {
+export interface ProxmoxTopology {
+  cluster_id: string;
+  nodes: string[];
+  cluster_resource_id?: string;
+  node_resource_ids?: Record<string, string>;
+  network_resource_id?: string;
+}
+
+export type ProxmoxTopologyResult =
+  | { state: 'approved'; resource_id: string }
+  | { state: 'review'; reason: string; subject?: string; expected?: string;
+      current_source?: string; current_target?: string; relation_type?: string; valid_from?: string };
+
+export async function listProxmoxCandidates(signal?: AbortSignal): Promise<{
+  items: ProxmoxCandidate[]; topology: ProxmoxTopology;
+}> {
   const data = await request('/inventory/proxmox/candidates', { signal });
-  if (!isRecord(data) || !Array.isArray(data.items)) return invalidResponse();
-  return data.items.map(item => {
+  if (!isRecord(data) || !Array.isArray(data.items) || !isRecord(data.topology)
+      || typeof data.topology.cluster_id !== 'string' || !Array.isArray(data.topology.nodes)
+      || !data.topology.nodes.every(node => typeof node === 'string')) return invalidResponse();
+  const items = data.items.map(item => {
     if (!isRecord(item) || !Number.isSafeInteger(item.vmid) || typeof item.name !== 'string'
         || typeof item.node !== 'string') return invalidResponse();
     return { vmid: Number(item.vmid), name: item.name, node: item.node };
   });
+  return { items, topology: { cluster_id: data.topology.cluster_id, nodes: data.topology.nodes } };
 }
 
-export async function approveProxmoxCandidates(items: ProxmoxCandidate[]): Promise<ProxmoxApproval[]> {
+function parseTopologyResult(value: unknown): ProxmoxTopologyResult {
+  if (isRecord(value)) {
+    if (value.state === 'approved' && typeof value.resource_id === 'string') {
+      return { state: 'approved', resource_id: value.resource_id };
+    }
+    if (value.state === 'review' && typeof value.reason === 'string') {
+      const result: ProxmoxTopologyResult = { state: 'review', reason: value.reason };
+      for (const key of ['subject', 'expected', 'current_source', 'current_target', 'relation_type', 'valid_from'] as const) {
+        if (typeof value[key] === 'string') result[key] = value[key];
+      }
+      return result;
+    }
+  }
+  return invalidResponse();
+}
+
+export async function approveProxmoxCandidates(items: ProxmoxCandidate[], topology: ProxmoxTopology) {
   const data = await request('/inventory/proxmox/approvals', {
-    method: 'POST', body: { items }, csrf: await getCsrf(),
+    method: 'POST', body: { items, topology }, csrf: await getCsrf(),
   });
   if (!isRecord(data) || !Array.isArray(data.items)) return invalidResponse();
-  return data.items.map(item => {
+  const approvals = data.items.map((item): ProxmoxApproval => {
     if (!isRecord(item) || !Number.isSafeInteger(item.vmid)) return invalidResponse();
     const vmid = Number(item.vmid);
     if (item.state === 'approved' && typeof item.resource_id === 'string' && typeof item.node_resource_id === 'string') {
@@ -110,6 +144,7 @@ export async function approveProxmoxCandidates(items: ProxmoxCandidate[]): Promi
     if (item.state === 'review' && typeof item.reason === 'string') return { vmid, state: 'review', reason: item.reason };
     return invalidResponse();
   });
+  return { items: approvals, topology: parseTopologyResult(data.topology) };
 }
 
 export type MapResource = Pick<Resource, 'id' | 'display_name' | 'resource_type'>;

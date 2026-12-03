@@ -53,12 +53,15 @@ def cluster_pilot(pilot, password_hash):
     path.write_text(json.dumps(config))
     visible = [dict(type="qemu", **VM108), dict(type="qemu", **VM109),
                dict(type="lxc", vmid=500, name="ignore-me", node="pve02")]
+    nodes = [dict(type="node", node="pve02"), dict(type="node", node="pve01")]
     response = transport.return_value.getresponse.return_value
 
     def upstream(method, url, **kwargs):
         assert method == "GET"
         if url == "/api2/json/cluster/resources?type=vm":
             data = visible
+        elif url == "/api2/json/cluster/resources?type=node":
+            data = nodes
         else:
             assert url in {"/api2/json/nodes/pve02/qemu/108/status/current",
                            "/api2/json/nodes/pve02/qemu/109/status/current",
@@ -68,8 +71,11 @@ def cluster_pilot(pilot, password_hash):
 
     transport.return_value.request.side_effect = upstream
 
-    def approve(items, using=client):
-        return using.post(ROOT + "/proxmox/approvals", base_url=ORIGIN, json={"items": items},
+    def approve(items, using=client, topology=None):
+        payload = {"items": items}
+        if topology is not None:
+            payload["topology"] = topology
+        return using.post(ROOT + "/proxmox/approvals", base_url=ORIGIN, json=payload,
                           headers={"Origin": ORIGIN, "X-CSRF-Token": csrf(using)})
 
     def changes():
@@ -79,14 +85,15 @@ def cluster_pilot(pilot, password_hash):
               (SELECT count(*) FROM inventory.resource_relations),
               (SELECT count(*) FROM audit.events)""").one())
 
-    return api, client, approve, changes, visible, (vm, host, guest, check), transport, path
+    return api, client, approve, changes, visible, (vm, host, guest, check), transport, path, nodes
 
 
 def test_import_matches_existing_108_and_moves_only_managed_hosts(cluster_pilot):
-    api, client, approve, changes, visible, (vm, host, guest, check), _, _ = cluster_pilot
+    api, client, approve, changes, visible, (vm, host, guest, check), _, _, _ = cluster_pilot
     initial = changes()
     listing = client.get(ROOT + "/proxmox/candidates", base_url=ORIGIN)
-    assert listing.json == {"items": [VM108, VM109]}
+    assert listing.json == {"items": [VM108, VM109],
+                            "topology": {"cluster_id": "test-cluster", "nodes": ["pve01", "pve02"]}}
     assert changes() == initial
 
     # Metrics are available even before approving the explicit mapping for VM 108.
@@ -119,7 +126,7 @@ def test_import_matches_existing_108_and_moves_only_managed_hosts(cluster_pilot)
 
 
 def test_acl_failures_and_manual_conflicts_do_not_mutate(cluster_pilot, monkeypatch):
-    api, client, approve, changes, visible, (vm, _, _, _), transport, _ = cluster_pilot
+    api, client, approve, changes, visible, (vm, _, _, _), transport, _, _ = cluster_pilot
     reader = api.login("import-reader")
     original = changes()
     assert reader.get(ROOT + "/proxmox/candidates", base_url=ORIGIN).status_code == 200
@@ -140,3 +147,107 @@ def test_acl_failures_and_manual_conflicts_do_not_mutate(cluster_pilot, monkeypa
     assert client.get(ROOT + "/proxmox/candidates", base_url=ORIGIN).status_code == 503
     assert approve([VM109]).status_code == 503
     assert changes() == original
+
+
+def seed_resource(c, kind, name):
+    id_ = uuid4()
+    sql(c, """INSERT INTO inventory.resources
+        (id,resource_type,display_name,attributes,administrative_state,created_at,updated_at,row_version)
+        VALUES(:id,:kind,:name,'{}','active',now(),now(),1)""", id=id_, kind=kind, name=name)
+    return id_
+
+
+def seed_relation(c, source, target, kind, *, future=False):
+    id_ = uuid4()
+    sql(c, """INSERT INTO inventory.resource_relations
+        (id,source_resource_id,target_resource_id,relation_type,source_type,valid_from)
+        VALUES(:id,:src,:dst,:kind,'manual',now() + make_interval(days => :days))""",
+        id=id_, src=source, dst=target, kind=kind, days=int(future))
+    return id_
+
+
+def test_topology_creates_cluster_reuses_network_and_adds_node(cluster_pilot):
+    api, client, approve, changes, _, (vm, host, guest, check), _, _, nodes = cluster_pilot
+    with api.s.pg.admin.begin() as c:
+        network = seed_resource(c, "network", "ppmatrix")
+    initial = changes()
+    topology = client.get(ROOT + "/proxmox/candidates", base_url=ORIGIN).json["topology"]
+    assert changes() == initial
+    assert approve([], using=api.login("import-reader"), topology=topology).status_code == 403
+    response = approve([VM108], topology=topology | {"network_resource_id": str(network)})
+    assert response.status_code == 200
+    assert response.json["items"][0]["resource_id"] == str(vm)
+    cluster = response.json["topology"]["resource_id"]
+    after = changes()
+    assert approve([VM108], topology=topology).json == response.json
+    assert changes() == after
+    nodes.append(dict(type="node", node="pve03"))
+    assert approve([], topology=topology).json["topology"]["reason"] == "topology_changed"
+    assert changes() == after
+    latest = client.get(ROOT + "/proxmox/candidates", base_url=ORIGIN).json["topology"]
+    assert approve([], topology=latest).json["topology"]["resource_id"] == cluster
+    payload = client.get(ROOT + "/map", base_url=ORIGIN).json
+    ids = {row["display_name"]: row["id"] for row in payload["resources"]}
+    assert {(row["parent_id"], row["child_id"], row["relation_type"]) for row in payload["edges"]} == {
+        (str(network), cluster, "connected_to"),
+        *((cluster, ids[node], "member_of") for node in ("pve01", "pve02", "pve03")),
+        (str(host), str(vm), "hosts"), (str(vm), str(guest), "hosts"),
+    }
+    assert changes()[0] == after[0] + 1
+    assert changes()[2] == after[2] + 1
+    with api.s.pg.admin.connect() as c:
+        assert sql(c, "SELECT count(*) FROM monitoring.checks WHERE id=:id AND resource_id=:g",
+                   id=check, g=guest).scalar_one() == 1
+
+
+def test_manual_topology_requires_explicit_association_and_reports_conflict(cluster_pilot, monkeypatch):
+    api, client, approve, changes, _, (_, pve02, _, _), _, path, _ = cluster_pilot
+    config = json.loads(path.read_text())
+    path.write_text(json.dumps(config | {"existing_nodes": {}}))
+    with api.s.pg.admin.begin() as c:
+        cluster = seed_resource(c, "cluster", "Proxmox")
+        other = seed_resource(c, "cluster", "Outro cluster")
+        pve01 = seed_resource(c, "physical_host", "pve01")
+        network = seed_resource(c, "network", "ppmatrix")
+        other_network = seed_resource(c, "network", "Outra rede")
+        member_id = seed_relation(c, pve02, cluster, "member_of")
+        net_id = seed_relation(c, network, cluster, "connected_to")
+        conflict_id = seed_relation(c, pve01, other, "member_of")
+    before = changes()
+    topology = client.get(ROOT + "/proxmox/candidates", base_url=ORIGIN).json["topology"]
+    assert approve([], topology=topology).json["topology"] == {
+        "state": "review", "reason": "association_required", "subject": "Proxmox",
+    }
+    bound = topology | {"cluster_resource_id": str(cluster),
+                        "node_resource_ids": {"pve01": str(pve01), "pve02": str(pve02)},
+                        "network_resource_id": str(network)}
+    with monkeypatch.context() as limit:
+        limit.setattr(api.app.extensions["inventory"].access, "update_scope", lambda _: Resource.id != pve01)
+        assert approve([], topology=bound).json["topology"]["reason"] == "resource_not_editable"
+    assert changes() == before
+    conflict = approve([], topology=bound).json["topology"]
+    assert (conflict["reason"], conflict["current_source"], conflict["current_target"]) == (
+        "member_of_conflict", "pve01", "Outro cluster",
+    )
+    assert changes() == before
+    with api.s.pg.admin.begin() as c:
+        sql(c, "UPDATE inventory.resource_relations SET valid_until = clock_timestamp() WHERE id=:id",
+            id=conflict_id)
+        scheduled = seed_relation(c, pve01, cluster, "member_of", future=True)
+    decision = approve([], topology=bound).json["topology"]
+    assert decision["reason"] == "relation_scheduled" and decision["valid_from"]
+    with api.s.pg.admin.begin() as c:
+        sql(c, "DELETE FROM inventory.resource_relations WHERE id=:id", id=scheduled)
+    duplicate = bound | {"node_resource_ids": {"pve01": str(pve02), "pve02": str(pve02)}}
+    assert approve([], topology=duplicate).json["topology"]["reason"] == "identity_conflict"
+    assert changes() == before
+    assert approve([], topology=bound).json["topology"] == {"state": "approved", "resource_id": str(cluster)}
+    after = changes()
+    assert approve([], topology=topology).json["topology"]["state"] == "approved"
+    assert approve([], topology=topology | {"network_resource_id": str(other_network)}).json[
+        "topology"]["reason"] == "connected_to_conflict"
+    assert changes() == after
+    with api.s.pg.admin.connect() as c:
+        assert sql(c, """SELECT count(*) FROM inventory.resource_relations
+            WHERE id IN (:member,:network) AND valid_until IS NULL AND source_type='manual'""",
+            member=member_id, network=net_id).scalar_one() == 2
