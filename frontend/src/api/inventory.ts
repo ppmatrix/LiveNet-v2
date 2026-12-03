@@ -82,3 +82,38 @@ export async function getProxmoxMetrics(id: string, signal?: AbortSignal): Promi
       || typeof data.observed_at !== 'string' || !Number.isFinite(Date.parse(data.observed_at))) return invalidResponse();
   return data as ProxmoxMetrics;
 }
+
+export interface ProxmoxCandidate {
+  vmid: number;
+  name: string;
+  node: string;
+}
+export type ProxmoxApproval =
+  | { vmid: number; state: 'approved'; resource_id: string; node_resource_id: string }
+  | { vmid: number; state: 'review'; reason: string };
+
+export async function listProxmoxCandidates(signal?: AbortSignal): Promise<ProxmoxCandidate[]> {
+  const data = await request('/inventory/proxmox/candidates', { signal });
+  if (!isRecord(data) || !Array.isArray(data.items)) return invalidResponse();
+  return data.items.map(item => {
+    if (!isRecord(item) || !Number.isSafeInteger(item.vmid) || typeof item.name !== 'string'
+        || typeof item.node !== 'string') return invalidResponse();
+    return { vmid: Number(item.vmid), name: item.name, node: item.node };
+  });
+}
+
+export async function approveProxmoxCandidates(items: ProxmoxCandidate[]): Promise<ProxmoxApproval[]> {
+  const data = await request('/inventory/proxmox/approvals', {
+    method: 'POST', body: { items }, csrf: await getCsrf(),
+  });
+  if (!isRecord(data) || !Array.isArray(data.items)) return invalidResponse();
+  return data.items.map(item => {
+    if (!isRecord(item) || !Number.isSafeInteger(item.vmid)) return invalidResponse();
+    const vmid = Number(item.vmid);
+    if (item.state === 'approved' && typeof item.resource_id === 'string' && typeof item.node_resource_id === 'string') {
+      return { vmid, state: 'approved', resource_id: item.resource_id, node_resource_id: item.node_resource_id };
+    }
+    if (item.state === 'review' && typeof item.reason === 'string') return { vmid, state: 'review', reason: item.reason };
+    return invalidResponse();
+  });
+}

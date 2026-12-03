@@ -165,21 +165,96 @@ def list_resource_hosts(resource_id):
 
 @inventory_bp.get("/resources/<resource_id>/proxmox")
 def get_proxmox_metrics(resource_id):
-    from app.inventory.proxmox import read_metrics
+    from sqlalchemy import func, select
+
+    from app.inventory.models import ResourceIdentifier
+    from app.inventory.proxmox import Cluster, SOURCE, Unavailable, VM_IDENTIFIER
+    from app.inventory.proxmox_import import active
 
     dependencies, identity = _caller()
     scope = _read_scope(dependencies, identity)
     identifier = validate_resource_id(resource_id)
-    with dependencies.open_session() as session, session.begin():
-        resource = service.get_resource(session, scope, identifier)
-        if resource is None:
-            raise InventoryHTTPError(404, "not_found", "Recurso não encontrado.")
-        is_vm = resource.resource_type == "virtual_machine"
-    # Close the database transaction before waiting for an external service.
-    config = current_app.config.get("PROXMOX_CONFIG_FILE") if is_vm else None
-    response = jsonify(read_metrics(config, identifier))
+    config = current_app.config.get("PROXMOX_CONFIG_FILE")
+    payload = {"state": "not_configured"}
+    try:
+        with dependencies.open_session() as session, session.begin():
+            resource = service.get_resource(session, scope, identifier)
+            if resource is None:
+                raise InventoryHTTPError(404, "not_found", "Recurso não encontrado.")
+            cluster = Cluster.load(config) if config and resource.resource_type == "virtual_machine" else None
+            binding = ResourceIdentifier
+            bindings = session.execute(select(binding.namespace, binding.normalized_value).where(
+                binding.resource_id == identifier, binding.identifier_type == VM_IDENTIFIER,
+                binding.source_type == SOURCE, active(binding, func.statement_timestamp()),
+            )).all() if cluster and cluster.cluster_id else []
+        # Close the database transaction before waiting for the external service.
+        if cluster:
+            payload = cluster.read_metrics(identifier, bindings)
+    except Unavailable:
+        payload = {"state": "unavailable"}
+    response = jsonify(payload)
     response.headers["Cache-Control"] = "no-store"
     return response
+
+
+def _import_cluster():
+    from app.inventory.proxmox import Cluster
+
+    config = current_app.config.get("PROXMOX_CONFIG_FILE")
+    cluster = Cluster.load(config) if config else None
+    if cluster is None or cluster.cluster_id is None:
+        raise InventoryHTTPError(503, "proxmox_not_configured", "Importação Proxmox por configurar.")
+    return cluster
+
+
+@inventory_bp.get("/proxmox/candidates")
+def list_proxmox_candidates():
+    from app.inventory.proxmox import Unavailable
+
+    dependencies, identity = _caller()
+    _read_scope(dependencies, identity)
+    try:
+        items = [candidate.public() for candidate in _import_cluster().candidates().values()]
+    except Unavailable:
+        raise InventoryHTTPError(503, "proxmox_unavailable", "Não foi possível consultar o Proxmox.") from None
+    response = jsonify(items=sorted(items, key=lambda item: item["vmid"]))
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@inventory_bp.post("/proxmox/approvals")
+def approve_proxmox_candidates():
+    from sqlalchemy import and_
+
+    from app.inventory.proxmox import Candidate, Unavailable, valid_node, valid_vmid
+    from app.inventory.proxmox_import import approve
+
+    dependencies, identity = _caller()
+    read_scope = _read_scope(dependencies, identity)
+    edit_scope = dependencies.access.update_scope(identity)
+    if not isinstance(edit_scope, ColumnElement) or dependencies.access.can_create(identity, {}) is not True:
+        raise InventoryHTTPError(403, "forbidden", "Operação não permitida.")
+    request.max_content_length = 16384
+    payload = request.get_json()
+    items = payload.get("items") if isinstance(payload, dict) and set(payload) == {"items"} else None
+    if not isinstance(items, list) or not 1 <= len(items) <= 20:
+        raise InventoryValidationError("Selecione entre 1 e 20 candidatos.")
+    selection = []
+    for item in items:
+        if (not isinstance(item, dict) or set(item) != {"vmid", "node", "name"}
+                or not valid_vmid(item["vmid"]) or not valid_node(item["node"])
+                or not isinstance(item["name"], str) or not 1 <= len(item["name"]) <= 255):
+            raise InventoryValidationError("Candidato Proxmox inválido.")
+        selection.append(Candidate(**item))
+    if len({candidate.vmid for candidate in selection}) != len(selection):
+        raise InventoryValidationError("Candidato Proxmox repetido.")
+    try:
+        cluster = _import_cluster()
+        with dependencies.open_session() as session, session.begin():
+            results = approve(session, dependencies.access, identity, and_(read_scope, edit_scope), cluster, selection)
+    except Unavailable:
+        raise InventoryHTTPError(503, "proxmox_unavailable", "Não foi possível consultar o Proxmox.") from None
+    return jsonify(items=results)
 
 
 @inventory_bp.post("/resources")

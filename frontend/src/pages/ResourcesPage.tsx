@@ -35,7 +35,10 @@ export function ResourcesPage() {
   return <>
     <div className="page-heading"><div><p className="eyebrow">RECURSOS</p><h1>Inventário</h1>
       <p className="muted">Consulte os recursos e o seu contexto administrativo.</p></div>
-      <div className="page-actions"><Link className="button button-secondary" to="/inventory/map">Mapa</Link>{canEdit && <Link className="button" to="/inventory/new">Adicionar recurso</Link>}
+      <div className="page-actions"><Link className="button button-secondary" to="/inventory/map">Mapa</Link>
+        {session.user?.roles.some(role => role === 'inventory_editor' || role === 'inventory_reader') &&
+          <Link className="button button-secondary" to="/inventory/proxmox">Consultar Proxmox</Link>}
+        {canEdit && <Link className="button" to="/inventory/new">Adicionar recurso</Link>}
         {data && <div className="total-count"><strong>{data.total}</strong><span>recursos encontrados</span></div>}</div>
     </div>
     <section className="surface" aria-label="Recursos do inventário">

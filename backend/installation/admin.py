@@ -146,6 +146,15 @@ def inspect_identifiers(settings):
 
 RELATIONS_READ_GRANT = 'GRANT SELECT ON TABLE inventory.resource_relations TO {runtime}'
 RELATIONS_READ_CHECK = "has_table_privilege(:role,'inventory.resource_relations','SELECT')"
+PROXMOX_RELATION_GRANTS = (
+    "GRANT INSERT ON TABLE inventory.resource_relations TO {runtime}",
+    "GRANT UPDATE(valid_until,updated_at) ON TABLE inventory.resource_relations TO {runtime}",
+)
+PROXMOX_RELATION_CHECK = (
+    "has_table_privilege(:role,'inventory.resource_relations','INSERT')"
+    " AND has_column_privilege(:role,'inventory.resource_relations','valid_until','UPDATE')"
+    " AND has_column_privilege(:role,'inventory.resource_relations','updated_at','UPDATE')"
+)
 
 RUNTIME_GRANTS=(
     RELATIONS_READ_GRANT,
@@ -200,14 +209,19 @@ def grants_state(connection,settings,*,include_map=False):
     return dict(connection.execute(text('SELECT '+','.join(sql+' AS '+key for key,sql in tests.items())),dict(role=role)).mappings().one())
 
 
-def grant_inventory_map(settings):
-    """Apply only the map's read privilege on an existing functional installation."""
+def grant_inventory_map(settings, *, proxmox_import=False):
+    """Grant Map reads, optionally enabling the Proxmox relation writes."""
     from installation.monitoring_storage import storage_revisions
     from installation.rbac_contract import SECURITY_REVISIONS
 
     require(not Journal(settings).marker.exists(), 'RECONCILE_PREVIOUS_OPERATION_FIRST')
     role = settings.values['roles']['runtime']
-    check = text('SELECT ' + RELATIONS_READ_CHECK)
+    grants_to_apply = (RELATIONS_READ_GRANT,)
+    relation_check = RELATIONS_READ_CHECK
+    if proxmox_import:
+        grants_to_apply += PROXMOX_RELATION_GRANTS
+        relation_check += ' AND ' + PROXMOX_RELATION_CHECK
+    check = text('SELECT ' + relation_check)
     with locked(settings, 'admin') as (connection, _):
         with connection.begin():
             current = storage_revisions(connection)
@@ -215,7 +229,8 @@ def grant_inventory_map(settings):
                     current['security'] in SECURITY_REVISIONS, 'INVENTORY_MAP_WRONG_REVISION')
             runtime_privileges(connection, settings)
             name = connection.dialect.identifier_preparer.quote(role)
-            connection.execute(text(RELATIONS_READ_GRANT.format(runtime=name))).close()
+            for statement in grants_to_apply:
+                connection.execute(text(statement.format(runtime=name))).close()
         with settings.connect('admin') as fresh:
             identity(fresh, settings, 'admin')
             require(fresh.execute(check, {'role': role}).scalar_one(), 'INVENTORY_MAP_GRANT_UNCONFIRMED')

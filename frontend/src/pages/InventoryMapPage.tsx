@@ -1,8 +1,8 @@
 import { useCallback, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { ApiError, errorMessage } from '../api/client';
 import { resourceTypeLabel, type Resource } from '../api/contracts';
-import { getResourceHosts, getResources } from '../api/inventory';
+import { getResource, getResourceHosts, getResources } from '../api/inventory';
 import { getChecks, type Check } from '../api/monitoring';
 import { useRemote } from '../api/useRemote';
 import { useSession } from '../auth/SessionProvider';
@@ -16,13 +16,24 @@ function resourceUrl(resource: Resource) {
 
 export function InventoryMapPage() {
   const { session } = useSession();
+  const [params] = useSearchParams();
+  const resourceId = params.get('resource');
   const canRead = session.user?.roles.some(role => role === 'inventory_reader' || role === 'inventory_editor');
   return <>
     <Link className="back-link" to="/inventory">← Voltar ao inventário</Link>
     <div className="page-heading"><div><h1>Mapa do Inventário</h1>
       <p className="muted">Recursos e relações de alojamento registadas.</p></div></div>
-    {canRead ? <EcengMap /> : <ErrorNotice message="Sem permissão para consultar o Inventário." />}
+    {!canRead && <ErrorNotice message="Sem permissão para consultar o Inventário." />}
+    {canRead && (resourceId ? <FocusedMap key={resourceId} resourceId={resourceId} /> : <EcengMap />)}
   </>;
+}
+
+function FocusedMap({ resourceId }: { resourceId: string }) {
+  const load = useCallback((signal: AbortSignal) => getResource(resourceId, signal), [resourceId]);
+  const { result, retry } = useRemote(load);
+  if (result.status === 'loading') return <Loading label="A carregar o recurso…" />;
+  if (result.status === 'error') return <ErrorNotice message={errorMessage(result.error)} retry={retry} />;
+  return <HostingMap key={result.data.id} resource={result.data} />;
 }
 
 function EcengMap() {

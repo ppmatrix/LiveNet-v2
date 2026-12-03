@@ -411,3 +411,235 @@ e hora da recolha com o Proxmox. No Mapa, selecionar
 **pve02 → eceng-final → ecEng** e abrir cada ficha. Na seleção do ecEng,
 confirmar que a disponibilidade continua a vir do check TCP
 `10.10.77.160:443`.
+
+## 6. Aprovar VMs QEMU do cluster pelo portal
+
+O portal consulta `GET /api2/json/cluster/resources?type=vm` e apresenta
+apenas VMs QEMU acessíveis ao token. O Proxmox filtra os resultados por
+`VM.Audit` em `/vms/<VMID>`. Aplicar essa role ao utilizador e ao token
+com separação de privilégios nos dois caminhos escolhidos, começando por
+`/vms/108`. O nome do nó vem da entrada da VM. A listagem não exige
+permissões de leitura nos nós. O detalhe mantém a mesma consulta QEMU de
+estado do piloto. [Endpoint de inventário e ACL no código Proxmox](https://raw.githubusercontent.com/proxmox/pve-manager/master/PVE/API2/Cluster.pm)
+
+1. Preparar o backend e o frontend da mesma revisão usando a publicação
+   incremental do passo 5. Conservar o ficheiro antigo para reversão.
+   A configuração do piloto atual continua a servir a ficha 108. Para
+   ativar a importação, preparar um `cluster.json` no mesmo diretório
+   privado e atualizar `LIVENET_PROXMOX_CONFIG` para apontar para ele.
+2. Conservar `origin`, `ca_file`, `token_id` e `token_secret_file` do
+   `pilot.json`. Substituir `resource_id`, `vmid` e `node` pelos campos
+   abaixo. Indicar o UUID da ficha **eceng-final** e o UUID da ficha
+   existente de **pve02**, ambos no Inventário de STAGING. Se já existir
+   ficha da segunda VM ou de outro nó, indicar também o UUID confirmado.
+   O `cluster_id` é um identificador local estável. Não o alterar com a
+   rotação do token, mudança da origem HTTPS ou migração de uma VM.
+
+   ```json
+   {
+     "cluster_id": "homelab",
+     "origin": "https://<nome DNS interno>:8006",
+     "ca_file": "/etc/livenet-staging/proxmox/ca.crt",
+     "token_id": "<identificador administrativo do token de leitura>",
+     "token_secret_file": "/etc/livenet-staging/proxmox/token",
+     "existing_vms": { "108": "<UUID existente de eceng-final>" },
+     "existing_nodes": { "pve02": "<UUID existente de pve02>" }
+   }
+   ```
+
+3. Com a revisão atualizada, em shell administrativo na VM STAGING,
+   aplicar o perfil de escrita de relações antes da primeira aprovação.
+   Reutiliza-se o esquema existente. O perfil é separado das permissões
+   de leitura do Mapa.
+
+   ```bash
+   cd /opt/livenet-staging
+   sudo env PYTHONPATH=/opt/livenet-staging/backend .venv/bin/python -B -m installation \
+     grant-proxmox-import --config /etc/livenet-staging/private/installation.json
+   ```
+
+4. Em **Inventário → Consultar Proxmox**, confirmar que uma conta
+   `inventory_reader` pode consultar a lista. Com `inventory_editor`,
+   selecionar a VM 108 e a segunda VM autorizada e aprovar. A aprovação
+   confirma novamente os candidatos no cluster, sem confiar no nó enviado
+   pelo browser. Confirmar que 108 conserva a ficha, as métricas, a relação
+   **eceng-final → ecEng** e o check TCP existente. Abrir a ficha da segunda
+   VM pelo resultado e repetir a aprovação para confirmar a reutilização
+   da ficha e da relação.
+5. Abrir **Ver no Mapa** no resultado da aprovação da segunda VM e
+   confirmar o alojador. O acesso pelo Mapa do Inventário continua a
+   mostrar **pve02 → eceng-final → ecEng** quando as relações estiverem
+   registadas. Um conflito com uma
+   relação manual fica pendente de revisão. O importador só encerra
+   alojamentos anteriores registados por ele para o mesmo cluster.
+
+A identidade da VM é o par **cluster + VMID**. O nome da ficha existente
+é preservado. Uma coincidência de nomes pede uma associação explícita
+pelo UUID na configuração. A localização atual das métricas segue o nó
+devolvido pela lista do cluster. Para atualizar o alojamento registado
+após uma migração, voltar a aprovar o candidato. Uma falha da API
+interrompe a aprovação antes de alterar o Inventário.
+
+### Atualizar a VM 106 com os UUIDs confirmados
+
+Exportar o commit da importação com `git archive --format=tar.gz --prefix=tree/`
+e verificar o SHA-256 em cada transferência. Extrair o arquivo para um
+diretório temporário. Na extração, executar `npm ci && npm run build` em
+`tree/frontend`. Usar o backend e o build dessa mesma extração.
+
+Os comandos seguintes pressupõem a revisão anterior do piloto já instalada,
+`LIVENET_PROXMOX_CONFIG` a apontar para `pilot.json`, e um shell Bash
+administrativo na VM 106. Definir `release` para o caminho absoluto da
+pasta `tree` extraída e com o build pronto. A conversão mantém o nome do
+ficheiro privado, a sua propriedade e permissões, bem como a origem, a CA
+e as referências da credencial. A VM 108 e o nó pve02 são as únicas
+associações antigas predefinidas nesta configuração. A segunda VM será
+identificada mais tarde pelo respetivo VMID.
+
+```bash
+read -rp 'Caminho absoluto da pasta tree, com o build pronto: ' release
+(
+  set -euo pipefail
+  live=/opt/livenet-staging
+  previous=/opt/livenet-staging.before-proxmox-import
+  cfg=/etc/livenet-staging
+  installation="$cfg/private/installation.json"
+  pilot="$cfg/proxmox/pilot.json"
+  prior_config="$pilot.before-proxmox-import"
+  web=livenet-staging-web.service
+  mon=livenet-staging-monitoring.service
+
+  test "$(hostname -s)" = livenet-staging
+  test -d "$live"
+  test ! -L "$live"
+  test ! -e "$previous"
+  test ! -L "$previous"
+  test -f "$pilot"
+  test ! -L "$pilot"
+  test ! -e "$prior_config"
+  test ! -L "$prior_config"
+  test -f "$release/frontend/dist/index.html"
+  jq -e '.environment == "STAGING" and .https.bind == "10.10.77.115"' "$installation" >/dev/null
+  jq -e '.mode == "controlled"' "$cfg/network.json" >/dev/null
+  grep -Fxq "LIVENET_PROXMOX_CONFIG=$pilot" "$cfg/services.env"
+  jq -e '.origin == "https://10.10.77.52:8006" and .vmid == 108 and .node == "pve02"
+    and .resource_id == "41cb31c1-19c0-45c0-9c50-25292cc7dec3"' "$pilot" >/dev/null
+  systemctl is-active --quiet postgresql@16-main.service
+
+  db=$(jq -er '.database.name' "$installation")
+  port=$(jq -er '.database.port' "$installation")
+  idle() {
+    test "$(runuser -u postgres -- psql -XAtq -v ON_ERROR_STOP=1 \
+      -h /var/run/postgresql -p "$port" -d "$db" -c "
+      SELECT NOT EXISTS (SELECT FROM discovery.jobs
+                         WHERE status IN ('queued','running','cancelling'))
+         AND NOT EXISTS (SELECT FROM network_control.operations
+                         WHERE status IN ($1));")" = t
+  }
+
+  next=$(mktemp -d /opt/livenet-staging.next.XXXXXXXX)
+  cmp "$live/backend/requirements-container.lock" "$release/backend/requirements-container.lock"
+  tar -C "$release" --exclude='./frontend/node_modules' -cf - . | tar -xf - -C "$next"
+  cp -a "$live/.venv" "$next/.venv"
+  chown -R root:root "$next"
+  chmod 0755 "$next"
+
+  cp -a "$pilot" "$prior_config"
+  candidate_config=$(mktemp "$cfg/proxmox/.cluster.XXXXXXXX")
+  cp --preserve=all "$pilot" "$candidate_config"
+  jq 'del(.resource_id, .vmid, .node)
+    | . + {
+      cluster_id: "homelab",
+      existing_vms: {"108": "41cb31c1-19c0-45c0-9c50-25292cc7dec3"},
+      existing_nodes: {"pve02": "6d45db8a-967e-40f2-8873-97e15776a7ff"}
+    }' "$pilot" > "$candidate_config"
+
+  idle "'uncertain'"
+  systemctl stop "$mon"
+  test "$(systemctl show -p MainPID --value "$mon")" = 0
+  idle "'reserved','in_flight','uncertain'"
+  systemctl stop "$web"
+
+  mv -T "$live" "$previous"
+  mv -T "$next" "$live"
+  mv -T "$candidate_config" "$pilot"
+
+  systemctl start "$web"
+  curl --noproxy '*' --cacert "$cfg/tls/https-ca.crt" -fsS \
+    https://livenet-staging.ppmatrix.com/api/v1/health
+  systemctl start "$mon"
+  systemctl is-active --quiet "$web"
+  systemctl is-active --quiet "$mon"
+
+  # Aplicar apenas depois de confirmar o arranque com a nova revisão.
+  cd "$live"
+  env PYTHONPATH="$live/backend" .venv/bin/python -B -m installation \
+    grant-proxmox-import --config "$installation"
+)
+```
+
+Não iniciar trabalhos Discovery durante a janela. Se a reposição dos
+serviços falhar após a troca da árvore, usar o bloco seguinte. Se a
+drenagem falhar, preservar as reservas e parar a reversão. O bloco mantém
+a base e o histórico de Monitoring e guarda a árvore retirada num
+diretório separado. Se o grant de importação já tiver sido confirmado,
+o privilégio permanece na base, mesmo com a revisão anterior restaurada.
+
+```bash
+(
+  set -euo pipefail
+  live=/opt/livenet-staging
+  previous=/opt/livenet-staging.before-proxmox-import
+  cfg=/etc/livenet-staging
+  installation="$cfg/private/installation.json"
+  pilot="$cfg/proxmox/pilot.json"
+  prior_config="$pilot.before-proxmox-import"
+  web=livenet-staging-web.service
+  mon=livenet-staging-monitoring.service
+
+  test "$(hostname -s)" = livenet-staging
+  test -d "$previous"
+  test -f "$prior_config"
+  systemctl stop "$mon"
+  test "$(systemctl show -p MainPID --value "$mon")" = 0
+  test "$(runuser -u postgres -- psql -XAtq -v ON_ERROR_STOP=1 \
+    -h /var/run/postgresql -p "$(jq -er '.database.port' "$installation")" \
+    -d "$(jq -er '.database.name' "$installation")" -c "
+      SELECT NOT EXISTS (SELECT FROM discovery.jobs
+                         WHERE status IN ('queued','running','cancelling'))
+         AND NOT EXISTS (SELECT FROM network_control.operations
+                         WHERE status IN ('reserved','in_flight','uncertain'));")" = t
+  systemctl stop "$web"
+
+  failed=$(mktemp -d /opt/livenet-staging.failed.XXXXXXXX)
+  if test -e "$live"; then mv -T "$live" "$failed/tree"; fi
+  mv -T "$previous" "$live"
+  restored=$(mktemp "$cfg/proxmox/.pilot.XXXXXXXX")
+  cp --preserve=all "$prior_config" "$restored"
+  mv -T "$restored" "$pilot"
+
+  systemctl reset-failed "$web" "$mon"
+  systemctl start "$web"
+  curl --noproxy '*' --cacert "$cfg/tls/https-ca.crt" -fsS \
+    https://livenet-staging.ppmatrix.com/api/v1/health
+  systemctl start "$mon"
+  systemctl is-active --quiet "$web"
+  systemctl is-active --quiet "$mon"
+)
+```
+
+Depois de escolher a segunda VM, em **Datacenter → Permissions** do Proxmox,
+adicionar a role com `VM.Audit` ao utilizador e ao token existentes no caminho
+exato `/vms/<VMID-da-segunda-VM>`. Conservar `/vms/108`. Se já existir uma
+ficha para a segunda VM, acrescentar o par VMID/UUID a `existing_vms` antes
+de aprovar. Para um nó já inventariado, proceder do mesmo modo em
+`existing_nodes`.
+
+Validar com **Inventário → Consultar Proxmox**. Comparar a lista do Inventário
+antes e depois de apenas consultar os candidatos. Aprovar 108 e confirmar
+a ficha `41cb31c1-19c0-45c0-9c50-25292cc7dec3` com métricas e alojamento
+`6d45db8a-967e-40f2-8873-97e15776a7ff`. Aprovar a segunda VM, abrir a ficha
+e **Ver no Mapa** e confirmar o alojador. Repetir ambas as aprovações e
+confirmar que as fichas mantêm os UUIDs e que o mapa não ganhou relações
+duplicadas. Verificar no Mapa do ecEng a relação **eceng-final → ecEng** e o
+check TCP `10.10.77.160:443`.
