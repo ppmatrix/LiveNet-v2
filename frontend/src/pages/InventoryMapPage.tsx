@@ -7,6 +7,7 @@ import { getChecks, type Check } from '../api/monitoring';
 import { useRemote } from '../api/useRemote';
 import { useSession } from '../auth/SessionProvider';
 import { ErrorNotice, Loading } from '../components/Feedback';
+import { ResourceProxmoxSection } from '../components/ResourceProxmoxSection';
 import { formatDate } from '../components/ResourceState';
 
 function resourceUrl(resource: Resource) {
@@ -42,13 +43,37 @@ function EcengMap() {
   return <HostingMap key={resource.id} resource={resource} />;
 }
 
+interface HostingBranch {
+  host: Resource;
+  parents: Resource[];
+  parentsUnavailable: boolean;
+}
+
+function HostingEdge({ guest }: { guest: Resource }) {
+  return <div className="inventory-map-edge"><span>Aloja</span><span aria-hidden="true">↓</span>
+    <span className="sr-only"> {guest.display_name}</span></div>;
+}
+
 function HostingMap({ resource }: { resource: Resource }) {
   const { session } = useSession();
   const [selectedId, select] = useState(resource.id);
-  const load = useCallback((signal: AbortSignal) => getResourceHosts(resource.id, signal), [resource.id]);
+  const load = useCallback(async (signal: AbortSignal): Promise<HostingBranch[]> => {
+    const hosts = await getResourceHosts(resource.id, signal);
+    return Promise.all(hosts.map(async host => {
+      try {
+        const parents = await getResourceHosts(host.id, signal);
+        return { host, parents: parents.filter(parent => parent.id !== resource.id && parent.id !== host.id),
+          parentsUnavailable: false };
+      } catch (error) {
+        if (signal.aborted || error instanceof ApiError && error.status === 401) throw error;
+        return { host, parents: [], parentsUnavailable: true };
+      }
+    }));
+  }, [resource.id]);
   const { result, retry } = useRemote(load);
-  const hosts = result.status === 'success' ? result.data : [];
-  const selected = hosts.find(host => host.id === selectedId) ?? resource;
+  const branches = result.status === 'success' ? result.data : [];
+  const selected = branches.flatMap(({ host, parents }) => [host, ...parents])
+    .find(item => item.id === selectedId) ?? resource;
   function node(item: Resource) {
     return <button key={item.id} className="inventory-map-node" type="button"
       aria-pressed={selected.id === item.id} onClick={() => select(item.id)}>
@@ -58,22 +83,34 @@ function HostingMap({ resource }: { resource: Resource }) {
   return <div className="inventory-map-layout">
     <section className="surface detail-panel" aria-label="Relações de alojamento">
       {result.status === 'loading' && <Loading label="A carregar as relações…" />}
-      {result.status === 'error' && <ErrorNotice message="Não foi possível consultar o alojamento." retry={retry} />}
+      {result.status === 'error' &&
+        <ErrorNotice message="Não foi possível consultar o alojamento." retry={retry} />}
+      {branches.some(branch => branch.parentsUnavailable) &&
+        <ErrorNotice message="Não foi possível consultar todo o alojamento." retry={retry} />}
       <div className="inventory-map-graph">
-        {hosts.length > 0 && <>
-          <div className="inventory-map-hosts">{hosts.map(node)}</div>
-          <div className="inventory-map-edge"><span>Aloja</span><span aria-hidden="true">↓</span>
-            <span className="sr-only"> {resource.display_name}</span></div>
+        {branches.length > 0 && <>
+          <div className="inventory-map-hosts">
+            {branches.map(({ host, parents }) => <div key={host.id} className="inventory-map-branch">
+              {parents.length > 0 && <>
+                <div className="inventory-map-hosts">{parents.map(node)}</div>
+                <HostingEdge guest={host} />
+              </>}
+              {node(host)}
+            </div>)}
+          </div>
+          <HostingEdge guest={resource} />
         </>}
         {node(resource)}
-        {result.status === 'success' && !hosts.length && <p className="muted">Alojamento por confirmar</p>}
+        {result.status === 'success' && !branches.length && <p className="muted">Alojamento por confirmar</p>}
       </div>
     </section>
     <section className="surface detail-panel inventory-map-detail" aria-labelledby="map-selected">
       <h2 id="map-selected" aria-live="polite">{selected.display_name}</h2>
       <p className="muted">{resourceTypeLabel(selected.resource_type)}</p>
       <Link className="resource-link" to={resourceUrl(selected)}>Abrir ficha de {selected.display_name}</Link>
-      {session.user?.roles.includes('monitoring_reader') && <MapAvailability key={selected.id} resource={selected} />}
+      {selected.resource_type === 'virtual_machine' &&
+        <ResourceProxmoxSection key={'proxmox-' + selected.id} resourceId={selected.id} compact />}
+      {session.user?.roles.includes('monitoring_reader') && <MapAvailability key={'checks-' + selected.id} resource={selected} />}
     </section>
   </div>;
 }

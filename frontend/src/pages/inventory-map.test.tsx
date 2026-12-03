@@ -13,9 +13,16 @@ const check: Check = {
   enabled: true, operational_condition: 'ready', confirmed_state: 'up', effective_state: 'up', freshness: 'fresh',
   last_observation_at: '2026-12-01T10:00:00Z', last_result: { completed_at: '2026-12-01T10:00:01Z' },
 };
+const vm = { ...host, display_name: 'eceng-final', resource_type: 'virtual_machine' };
+const pve = { ...resource, id: '272b1a76-a172-4314-a4fe-eef7b706bff4',
+  display_name: 'pve02', resource_type: 'physical_host' };
+const metrics = {
+  state: 'available', power_state: 'running', node: 'pve02', vmid: 108, cpu_percent: 12.5,
+  memory_bytes: 2 ** 30, memory_limit_bytes: 2 ** 32, observed_at: '2026-12-01T10:00:02Z',
+};
 const inventory = '/api/v1/inventory/resources';
 
-function setup({ hosts = [host], canMonitor = true, readCheck = check, hostsError = false, duplicates = false } = {}) {
+function setup({ hosts = [host], canMonitor = true, readCheck = check, hostsError = false, duplicates = false, parents = [] as typeof resource[], failMetrics = false } = {}) {
   return mockHttp((url, options) => {
     expect(options.method ?? 'GET').toBe('GET');
     if (url.pathname.endsWith('/auth/me')) return json({ user: { ...user,
@@ -28,7 +35,11 @@ function setup({ hosts = [host], canMonitor = true, readCheck = check, hostsErro
     if (url.pathname === inventory + '/' + eceng.id + '/hosts') return hostsError
       ? failure(500, 'internal_error') : json({ items: hosts });
     if (url.pathname === inventory + '/' + eceng.id) return json(eceng);
-    if (url.pathname === inventory + '/' + host.id) return json(host);
+    if (url.pathname === inventory + '/' + host.id + '/hosts') return json({ items: parents });
+    if (url.pathname === inventory + '/' + host.id) return json(hosts[0]);
+    if (url.pathname === inventory + '/' + pve.id) return json(pve);
+    if (url.pathname === inventory + '/' + vm.id + '/proxmox') return json(failMetrics
+      ? { state: 'unavailable' } : metrics);
     if (url.pathname.endsWith('/monitoring/checks')) {
       expect(canMonitor).toBe(true);
       const items = url.pathname.includes(eceng.id) ? [readCheck] : [];
@@ -110,4 +121,46 @@ describe('Mapa do Inventário', () => {
     expect(await screen.findByText('Identificação do ecEng por confirmar')).toBeVisible();
     expect(http.mock.calls.some(([url]) => String(url).endsWith('/hosts'))).toBe(false);
   });
+
+  it('navega pela cadeia pve02 → eceng-final → ecEng e mostra as métricas da VM', async () => {
+    setup({ hosts: [vm], parents: [pve], readCheck: { ...check, ipv4: '10.10.77.160' } });
+    renderApp('/inventory/map');
+    const graph = await screen.findByRole('region', { name: 'Relações de alojamento' });
+    await within(graph).findByRole('button', { name: /pve02/ });
+    expect(within(graph).getAllByRole('button').map(button => button.querySelector('strong')?.textContent))
+      .toEqual(['pve02', 'eceng-final', 'ecEng']);
+    expect(within(graph).getAllByText('Aloja')).toHaveLength(2);
+    expect(await screen.findByText('TCP 10.10.77.160:443')).toBeVisible();
+
+    for (const [label, target] of [
+      ['pve02', pve], ['eceng-final', vm], ['^ecEng', eceng],
+    ] as const) {
+      const currentGraph = await screen.findByRole('region', { name: 'Relações de alojamento' });
+      await userEvent.click(await within(currentGraph).findByRole('button', { name: new RegExp(label) }));
+      const link = screen.getByRole('link', { name: 'Abrir ficha de ' + target.display_name });
+      expect(link).toHaveAttribute('href', '/inventory/' + target.id);
+      if (target === vm) expect(await screen.findByText('Em execução')).toBeVisible();
+      await userEvent.click(link);
+      expect(await screen.findByRole('heading', { name: target.display_name, level: 1 })).toBeVisible();
+      if (target === vm) {
+        expect(await screen.findByText('Em execução')).toBeVisible();
+        expect(screen.getByText('12,5 %')).toBeVisible();
+        expect(screen.getByText('1 GiB de 4 GiB')).toBeVisible();
+        expect(document.querySelector('time')).toHaveAttribute('datetime', metrics.observed_at);
+      }
+      if (target !== eceng) {
+        await userEvent.click(screen.getByRole('link', { name: /voltar ao inventário/i }));
+        await userEvent.click(screen.getByRole('link', { name: 'Mapa' }));
+      }
+    }
+  });
+
+  it('apresenta falha de recolha sem indicar VM desligada', async () => {
+    setup({ hosts: [vm], parents: [pve], failMetrics: true });
+    renderApp('/inventory/' + vm.id);
+    expect(await screen.findByText('Dados Proxmox indisponíveis.')).toBeVisible();
+    expect(screen.queryByText('Desligada')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: vm.display_name, level: 1 })).toBeVisible();
+  });
+
 });

@@ -85,6 +85,8 @@ def create_standard_app(config_file, *, rollback=False, frontend_dist=None):
         discovery_policy=discovery_policy,discovery_leader_factory=connect if discovery_policy and mode!='blocked' else None,
         discovery_journal=journal,discovery_mode=mode,discovery_controller_factory=controller_factory,identifier_closer=closer)
     holder['app']=app
+    if not rollback:
+        app.config['PROXMOX_CONFIG_FILE'] = os.environ.get('LIVENET_PROXMOX_CONFIG')
     app.config['NETWORK_ADMISSIONS_BLOCKED']=required[0] and mode=='blocked'
     app.config['DEPLOYMENT_ENVIRONMENT']=settings.values['environment']
     app.config['DEPLOYMENT_VERSION']=os.environ.get('LIVENET_RELEASE_VERSION')

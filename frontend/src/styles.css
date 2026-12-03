@@ -191,6 +191,7 @@ pre { margin: 0; padding: 18px; background: #f4f7f3; overflow-x: auto; white-spa
 .inventory-map-graph { display: grid; justify-items: center; gap: 14px; padding: 28px 16px; }
 .inventory-map-graph p { margin: 0; text-align: center; }
 .inventory-map-hosts { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; width: 100%; }
+.inventory-map-branch { display: grid; align-self: end; justify-items: center; gap: 14px; min-width: 0; max-width: 100%; }
 .inventory-map-node { display: grid; text-align: left; min-width: min(100%, 12rem); max-width: 100%; padding: 12px 18px; border: 1px solid #cbd5d3; border-radius: 8px; background: white; color: #20373d; overflow-wrap: anywhere; }
 .inventory-map-node strong { font-size: 1.05rem; }
 .inventory-map-node span { color: #5d7075; }

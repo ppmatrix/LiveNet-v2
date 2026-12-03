@@ -64,3 +64,21 @@ export async function getResourceHosts(id: string, signal?: AbortSignal): Promis
   if (!isRecord(data) || !Array.isArray(data.items)) return invalidResponse();
   return data.items.map(parseResource);
 }
+
+export type ProxmoxMetrics =
+  | { state: 'not_configured' | 'unavailable' }
+  | { state: 'available'; power_state: 'running' | 'stopped' | 'paused'; node: string; vmid: number;
+      cpu_percent: number; memory_bytes: number; memory_limit_bytes: number; observed_at: string };
+
+export async function getProxmoxMetrics(id: string, signal?: AbortSignal): Promise<ProxmoxMetrics> {
+  const data = await request('/inventory/resources/' + encodeURIComponent(id) + '/proxmox', { signal });
+  if (!isRecord(data)) return invalidResponse();
+  if (data.state === 'not_configured' || data.state === 'unavailable') return { state: data.state };
+  if (data.state !== 'available' || !['running', 'stopped', 'paused'].includes(String(data.power_state))
+      || typeof data.node !== 'string' || typeof data.vmid !== 'number' || !Number.isSafeInteger(data.vmid)
+      || typeof data.cpu_percent !== 'number' || !Number.isFinite(data.cpu_percent) || data.cpu_percent < 0
+      || typeof data.memory_bytes !== 'number' || !Number.isSafeInteger(data.memory_bytes) || data.memory_bytes < 0
+      || typeof data.memory_limit_bytes !== 'number' || !Number.isSafeInteger(data.memory_limit_bytes) || data.memory_limit_bytes <= 0
+      || typeof data.observed_at !== 'string' || !Number.isFinite(Date.parse(data.observed_at))) return invalidResponse();
+  return data as ProxmoxMetrics;
+}

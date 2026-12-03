@@ -289,3 +289,125 @@ COMMIT;
 Voltar ao mapa e confirmar a direção «alojador → ecEng». Se o alojamento
 mudar, encerrar a vigência anterior com `valid_until` e registar a nova
 associação com a respetiva proveniência.
+
+## 5. Piloto de leitura Proxmox para eceng-final
+
+O portal consulta apenas o estado atual da VM QEMU associada ao UUID da ficha.
+A associação fica num ficheiro local administrado por root e é independente
+das relações de alojamento. A recolha ocorre ao abrir a ficha ou ao selecionar
+a VM no Mapa. O botão de atualização repete a leitura. A hora apresentada é
+a hora da recolha pelo LiveNet. Em caso de erro aparece «Dados Proxmox
+indisponíveis», sem deduzir o estado da VM de uma falha de ligação.
+
+### Atualização incremental da VM 106 a partir de `5e23560`
+
+Exportar pelo SHA do commit do piloto e verificar o SHA-256 após cada
+transferência pela progbox, PC e STAGING. Preparar o backend e executar
+`npm ci && npm run build` na pasta `frontend` da mesma extração.
+Confirmar que o lock Python coincide com o instalado e reutilizar
+`/opt/livenet-staging/.venv`. Guardar cópia da árvore instalada e do
+`services.env` antes da publicação.
+
+Nesta atualização, usar a base existente e o `SELECT` já aplicado para
+o Mapa. As unidades e os drop-ins PostgreSQL instalados continuam a ser
+usados. Os drop-ins incluídos no arquivo documentam a configuração de
+referência para instalações novas. A única adição à configuração
+operacional é `LIVENET_PROXMOX_CONFIG`, após preparar o piloto abaixo.
+
+Na janela de publicação, deixar terminar os trabalhos Discovery e confirmar
+a ausência de operações incertas. Parar primeiro
+`livenet-staging-monitoring.service` e confirmar a drenagem e a ausência
+de reservas pendentes ou incertas. Parar
+`livenet-staging-web.service`, publicar o código e o build nos caminhos
+instalados e arrancar primeiro o portal. Confirmar HTTPS e Discovery
+`READY` em modo `controlled` antes de iniciar Monitoring. PostgreSQL
+permanece em execução. Em caso de falha, drenar novamente, restaurar a
+árvore e o `services.env` anteriores e usar a mesma ordem de arranque.
+
+### Token Proxmox e configuração privada
+
+1. Em **Datacenter → Permissions → Users**, criar um utilizador dedicado
+   no realm `pve`, sem grupos com permissões herdadas. Em **Roles**,
+   criar uma role dedicada com apenas `VM.Audit`.
+2. Em **API Tokens**, criar um token desse utilizador com **Privilege
+   Separation** ativa. Guardar o valor apresentado uma única vez num local
+   privado para o instalar na VM.
+3. Em **Permissions**, adicionar uma permissão do utilizador e outra do
+   token, ambas com a role dedicada e o caminho exato `/vms/108`.
+   Confirmar que as permissões efetivas do token incluem apenas
+   `VM.Audit` nesse caminho. O endpoint usado é
+   `GET /api2/json/nodes/pve02/qemu/108/status/current`.
+   [Guia de permissões e tokens Proxmox](https://pve.proxmox.com/pve-docs/pve-admin-guide.pdf#page=401)
+   [Permissão exigida pelo endpoint](https://raw.githubusercontent.com/proxmox/qemu-server/master/src/PVE/API2/Qemu.pm)
+4. Na VM STAGING, criar `/etc/livenet-staging/proxmox` com dono
+   `root:livenet-web-staging` e modo `0750`. Guardar a CA que valida
+   o certificado HTTPS do Proxmox como `ca.crt`, com dono
+   `root:livenet-web-staging` e modo `0640`. Guardar só o valor do token
+   em `token`, com dono `livenet-web-staging` e modo `0400`. Guardar
+   `pilot.json` com dono `root:livenet-web-staging` e modo `0640`,
+   ajustando os valores entre `<…>` no exemplo seguinte. Usar o UUID da ficha
+   **eceng-final** em STAGING. O hostname HTTPS tem de corresponder ao
+   certificado apresentado pelo Proxmox.
+
+   ```json
+   {
+     "resource_id": "<UUID da ficha eceng-final em STAGING>",
+     "origin": "https://<nome DNS interno do pve02>:8006",
+     "node": "pve02",
+     "vmid": 108,
+     "ca_file": "/etc/livenet-staging/proxmox/ca.crt",
+     "token_id": "<utilizador>@pve!<nome do token>",
+     "token_secret_file": "/etc/livenet-staging/proxmox/token"
+   }
+   ```
+
+5. Acrescentar ao `/etc/livenet-staging/services.env`
+   `LIVENET_PROXMOX_CONFIG=/etc/livenet-staging/proxmox/pilot.json`.
+   Confirmar que o portal chega à API Proxmox pela LAN na porta 8006.
+   O cliente valida TLS e aplica um timeout de socket de três segundos.
+   Os ficheiros reais ficam fora do Git.
+
+### Registar pve02 → Aloja → eceng-final
+
+Confirmar no Proxmox que a VM QEMU 108 é **eceng-final** e está alojada
+em **pve02**. Obter os UUIDs de ambos no Inventário de STAGING. A relação
+existente **eceng-final → Aloja → ecEng** permanece como está. A nova
+relação tem como alvo a VM, cujo UUID também identifica a ficha no piloto.
+
+Em `psql` administrativo na base de STAGING, definir `pve02_id`,
+`vm_id`, `confirmed_by` e `reference` com `\set`. Usar a referência
+verificada da VM e do nó, sem credenciais. O bloco é idempotente para um
+alojamento vigente. Sem linha em `RETURNING`, rever a relação existente
+mostrada pelo primeiro `SELECT`. Se apontar para outro alojador,
+confirmar a discrepância antes de alterar o histórico.
+
+```sql
+BEGIN;
+SET LOCAL lock_timeout = '3s';
+LOCK TABLE inventory.resource_relations IN SHARE ROW EXCLUSIVE MODE;
+SELECT source_resource_id, valid_from
+FROM inventory.resource_relations
+WHERE relation_type = 'hosts' AND target_resource_id = :'vm_id'::uuid
+  AND valid_from <= now() AND (valid_until IS NULL OR valid_until > now());
+
+INSERT INTO inventory.resource_relations
+  (id, source_resource_id, target_resource_id, relation_type, source_type,
+   source_instance, evidence, valid_from)
+SELECT gen_random_uuid(), :'pve02_id'::uuid, :'vm_id'::uuid, 'hosts', 'manual',
+       :'confirmed_by', jsonb_build_object('method', 'Proxmox',
+         'reference', :'reference'::text, 'confirmed_at', statement_timestamp()),
+       statement_timestamp()
+WHERE NOT EXISTS (
+  SELECT 1 FROM inventory.resource_relations
+  WHERE relation_type = 'hosts' AND target_resource_id = :'vm_id'::uuid
+    AND valid_from <= now() AND (valid_until IS NULL OR valid_until > now())
+)
+RETURNING id;
+COMMIT;
+```
+
+Com uma conta que possa ler a ficha da VM, comparar estado, CPU, memória
+e hora da recolha com o Proxmox. No Mapa, selecionar
+**pve02 → eceng-final → ecEng** e abrir cada ficha. Na seleção do ecEng,
+confirmar que a disponibilidade continua a vir do check TCP
+`10.10.77.160:443`.

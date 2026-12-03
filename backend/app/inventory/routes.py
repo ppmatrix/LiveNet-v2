@@ -163,6 +163,25 @@ def list_resource_hosts(resource_id):
     return jsonify(items=items)
 
 
+@inventory_bp.get("/resources/<resource_id>/proxmox")
+def get_proxmox_metrics(resource_id):
+    from app.inventory.proxmox import read_metrics
+
+    dependencies, identity = _caller()
+    scope = _read_scope(dependencies, identity)
+    identifier = validate_resource_id(resource_id)
+    with dependencies.open_session() as session, session.begin():
+        resource = service.get_resource(session, scope, identifier)
+        if resource is None:
+            raise InventoryHTTPError(404, "not_found", "Recurso não encontrado.")
+        is_vm = resource.resource_type == "virtual_machine"
+    # Close the database transaction before waiting for an external service.
+    config = current_app.config.get("PROXMOX_CONFIG_FILE") if is_vm else None
+    response = jsonify(read_metrics(config, identifier))
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 @inventory_bp.post("/resources")
 def create_resource():
     dependencies, identity = _caller()

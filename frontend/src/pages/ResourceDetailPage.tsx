@@ -9,6 +9,7 @@ import { formatDate, ResourceState } from '../components/ResourceState';
 import { useSession } from '../auth/SessionProvider';
 import { ResourceDiscoverySection } from '../components/ResourceDiscoverySection';
 import { ResourceAvailabilitySection } from '../components/ResourceAvailabilitySection';
+import { ResourceProxmoxSection } from '../components/ResourceProxmoxSection';
 import { ResourceIdentifiersSection } from '../components/ResourceIdentifiersSection';
 import type { Resource } from '../api/contracts';
 
@@ -60,6 +61,8 @@ function ResourceDetailView({resourceId}:{resourceId:string}) {
         <div><dt>Arquivado em</dt><dd>{formatDate(resource.archived_at)}</dd></div>
         <div><dt>Versão do registo</dt><dd>{resource.row_version}</dd></div>
       </dl></section>
+      {resource.resource_type === 'virtual_machine' && result.status === 'success' &&
+        <ResourceProxmoxSection key={resource.id} resourceId={resource.id} />}
       <ResourceDiscoverySection key={resource.id} resourceId={resource.id}/>
       <ResourceIdentifiersSection key={'identifiers-'+resource.id} resourceId={resource.id}
         archived={resource.administrative_state==='archived'||!!resource.archived_at} resourceRefreshing={refreshing} onChanged={retry}/>
