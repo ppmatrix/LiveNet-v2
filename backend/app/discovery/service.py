@@ -36,9 +36,9 @@ class Repository:
                 if key is not None:session.execute(text('SELECT pg_catalog.pg_advisory_xact_lock(:key)'),{'key':key})
                 yield session
 
-    def enqueue(self,policy,target,identity,*,lease=None,ports=...):
-        addresses=policy.targets(target)
-        snapshot=policy.job_snapshot(ports)
+    def enqueue(self,policy,target,identity,*,lease=None,ports=...,network=None):
+        addresses=policy.effective(ports,network=network).targets(target)
+        snapshot=policy.job_snapshot(ports,network=network)
         with self.transaction(ADMISSION_KEY) as session:
             if lease is not None:self.ensure_lease(session,lease)
             active=session.scalar(select(func.count()).select_from(Job).where(Job.status.in_(ACTIVE)))

@@ -2,6 +2,7 @@ import { act, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { failure, json, mockHttp, resource, user } from '../test/http';
 import type { Handler } from '../test/http';
+import userEvent from '@testing-library/user-event';
 import { renderApp } from '../test/renderApp';
 
 const stamp = '2026-11-26T12:34:48Z';
@@ -20,7 +21,10 @@ function http(roles:string[], load:Handler) {
   return mockHttp((url, options) => {
     if (url.pathname.endsWith('/auth/me')) return json({ user: { ...user, roles } });
     if (url.pathname.endsWith('/auth/csrf')) return json({ csrf_token: 'admin-csrf' });
-    expect(options.method ?? 'GET').toBe('GET');
+    if (url.pathname.endsWith('/admin/discovery-policy') && options.method !== 'PUT') {
+      return json({editable:true,policy:{networks:['10.10.77.160/32'],ports:[443],
+        max_targets:1,concurrency:1,max_jobs:1,target_timeout:3,job_timeout:15}});
+    }
     return load(url, options);
   });
 }
@@ -49,6 +53,29 @@ describe('Administração', () => {
     expect(table.getByRole('cell', { name: 'Habilitado' })).toBeInTheDocument();
     expect(table.getByRole('cell', { name: '60 s' })).toBeInTheDocument();
     expect(table.getByRole('cell', { name: '3000 ms' })).toBeInTheDocument();
+  });
+
+  it('guarda a política da rede e os limites pela API administrativa', async () => {
+    http(['security_admin'], (url, options) => {
+      if (url.pathname.endsWith('/admin/discovery-policy')) {
+        expect(options.method).toBe('PUT');
+        expect(options.headers).toMatchObject({'X-CSRF-Token':'admin-csrf'});
+        const data = JSON.parse(String(options.body));
+        expect(data.network_ports).toEqual({'10.10.77.0/24':[22,443], '10.10.78.0/24':[80]});
+        expect(data.max_targets).toBe(254);
+        return json({editable:true,policy:{...data,networks:Object.keys(data.network_ports),ports:[22,80,443]}});
+      }
+      return json(operations);
+    });
+    renderApp('/admin');
+    const network = await screen.findByLabelText('Redes autorizadas e portas TCP');
+    await userEvent.clear(network);
+    await userEvent.type(network,'10.10.77.0/24 = 22, 443{enter}10.10.78.0/24 = 80');
+    const targets = screen.getByLabelText('Alvos por execução');
+    await userEvent.clear(targets);
+    await userEvent.type(targets,'254');
+    await userEvent.click(screen.getByRole('button',{name:'Guardar âmbito da Descoberta'}));
+    expect(await screen.findByText('Configuração da Descoberta guardada.')).toBeVisible();
   });
 
   it('mantém as permissões da API existente e recusa a página a quem não é administrador', async () => {

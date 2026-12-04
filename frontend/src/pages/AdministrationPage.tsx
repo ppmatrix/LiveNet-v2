@@ -5,6 +5,7 @@ import { getOperations } from '../api/administration';
 import { errorMessage } from '../api/client';
 import { useRemote } from '../api/useRemote';
 import { ErrorNotice, Loading } from '../components/Feedback';
+import { DiscoveryPolicyPanel } from '../components/DiscoveryPolicyPanel';
 import { formatDate } from '../components/ResourceState';
 
 const discoveryStates = { READY:'Pronto', STARTING:'A iniciar', BLOCKED:'Bloqueado', UNKNOWN:'Por confirmar' };
@@ -14,8 +15,10 @@ export function AdministrationPage() {
   const roles = session.user?.roles ?? [];
   return <>
     <div className="page-heading"><h1>Administração</h1></div>
-    {roles.includes('security_admin') ? <Operations
-      canOpenResource={roles.includes('inventory_reader') || roles.includes('inventory_editor')} />
+    {roles.includes('security_admin') ? <>
+      <Operations canOpenResource={roles.includes('inventory_reader') || roles.includes('inventory_editor')} />
+      <DiscoveryPolicyPanel />
+    </>
       : <ErrorNotice message="A consulta da administração exige o papel de administrador." />}
   </>;
 }

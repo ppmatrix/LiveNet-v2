@@ -20,6 +20,11 @@ export function errorMessage(error: unknown): string {
   if (error.status === 401) return 'A sessão terminou. Inicie sessão novamente.';
   if (error.status === 403) return 'Não tem permissão para aceder a este conteúdo.';
   if (error.status === 404) return 'Recurso não encontrado ou não acessível.';
+  if (error.code === 'discovery_invalid_range') return 'Indique um intervalo IPv4 válido, com o primeiro endereço antes do último.';
+  if (error.code === 'discovery_out_of_scope') return 'O alvo está fora da rede autorizada ou inclui o endereço de rede ou broadcast.';
+  if (error.code === 'discovery_target_limit') return 'O intervalo excede o limite de alvos por execução. Reduza o intervalo ou ajuste o limite em Administração.';
+  if (error.code === 'discovery_policy_busy') return 'Aguarde que as execuções e reservas da Descoberta terminem.';
+  if (error.code === 'discovery_policy_invalid') return 'Reveja as redes IPv4 privadas, as portas TCP e os limites de execução.';
   if (error.code === 'discovery_busy') return 'O limite de execuções foi atingido. Aguarde ou cancele uma execução.';
   if (error.code === 'discovery_not_configured') return 'A Descoberta precisa de redes autorizadas pelo administrador.';
   if (error.code === 'discovery_not_ready') return 'A Descoberta não está pronta para executar. Consulte o estado operacional antes de iniciar outro pedido.';
@@ -56,7 +61,7 @@ export function apiUrl(path: string, base = import.meta.env.VITE_API_BASE_URL ||
 }
 
 interface RequestOptions {
-  method?: 'GET' | 'POST' | 'PATCH';
+  method?: 'GET' | 'POST' | 'PATCH' | 'PUT';
   body?: unknown;
   csrf?: string;
   signal?: AbortSignal;

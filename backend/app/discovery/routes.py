@@ -5,6 +5,7 @@ from app.inventory.routes import _caller,_read_scope,InventoryHTTPError
 from app.inventory.schemas import InventoryValidationError,validate_resource_id,validate_query
 from app.security.errors import SecurityError
 from .service import Repository,Problem
+from .policy import TargetError
 from .worker import Worker
 from .coordinator import Coordinator
 
@@ -13,7 +14,8 @@ bp=Blueprint('discovery',__name__)
 
 @bp.errorhandler(Exception)
 def failure(error):
-    if isinstance(error,Problem):status,code=error.status,error.code
+    if isinstance(error, TargetError):status,code=400,error.code
+    elif isinstance(error,Problem):status,code=error.status,error.code
     elif isinstance(error,InventoryHTTPError):status,code=error.status,error.code
     elif isinstance(error,SecurityError):status,code=error.code,error.error_code
     elif isinstance(error,(InventoryValidationError,ValueError)):status,code=400,'invalid_request'
@@ -52,8 +54,10 @@ def start():
     extension,_,identity,_=access(write=True)
     request.max_content_length=16384
     payload=request.get_json()
-    if not isinstance(payload,dict) or 'target' not in payload or set(payload)-{'target','ports'}:raise Problem(400,'invalid_request')
-    options={'ports':payload['ports']} if 'ports' in payload else {}
+    if not isinstance(payload,dict) or 'target' not in payload or set(payload)-{'target','ports','network'}:raise Problem(400,'invalid_request')
+    if 'network' in payload and not isinstance(payload['network'], str):
+        raise Problem(400, 'invalid_request')
+    options={key:payload[key] for key in ('ports','network') if key in payload}
     return jsonify(extension['coordinator'].submit(payload['target'],identity,**options)),202
 
 

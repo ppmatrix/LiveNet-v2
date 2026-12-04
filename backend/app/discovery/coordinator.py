@@ -60,14 +60,15 @@ class Coordinator:
             if identifier not in self.grants:
                 self.grant_policies.pop(identifier)
 
-    def submit(self, target, identity, *, ports=...):
+    def submit(self, target, identity, *, ports=..., network=None):
         with self.lock:
             self.require_ready()
-            self.policy.targets(target)  # Validation failure is not persistence uncertainty.
-            snapshot = self.policy.job_snapshot(ports)
+            self.policy.effective(ports, network=network).targets(target)
+            snapshot = self.policy.job_snapshot(ports, network=network)
             try:
                 self.prune_grants()
-                result = self.repository.enqueue(self.policy, target, identity, lease=self.lease, ports=ports)
+                options = {} if network is None else {'network': network}
+                result = self.repository.enqueue(self.policy, target, identity, lease=self.lease, ports=ports, **options)
                 # Independent read confirms the durable row before publication.
                 self.repository.confirm_admission(UUID(result['id']), snapshot, self.lease)
                 self.grant_policies[UUID(result['id'])] = hashlib.sha256(json.dumps(snapshot,sort_keys=True).encode()).hexdigest()

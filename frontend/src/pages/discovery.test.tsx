@@ -4,15 +4,16 @@ import { describe,it,expect } from 'vitest';
 import { emptyDiscoveryHistory,mockHttp,json,failure,resource,user } from '../test/http';
 import type { Handler } from '../test/http';
 import { renderApp } from '../test/renderApp';
-const config={enabled:true,operational:{state:'READY',reason:null},policy:{networks:['10.42.0.0/24'],ports:[22,443],max_targets:16,concurrency:2,target_timeout:.2,job_timeout:2,max_jobs:2}};
+import type { DiscoveryConfig } from '../api/discovery';
+const config:DiscoveryConfig={enabled:true,operational:{state:'READY',reason:null},policy:{networks:['10.42.0.0/24'],ports:[22,443],max_targets:16,concurrency:2,target_timeout:.2,job_timeout:2,max_jobs:2}};
 const observation={id:'710818f5-07aa-4ae0-b198-ed5fa53277ac',ip:'10.42.0.5',hostname:null,outcome:'responded',observed_at:'2026-11-08T12:00:00Z',evidence:{method:'tcp_connect',ports:[{port:22,result:'refused'}]},decision:null};
 const job={id:'aa47bc28-853d-41c0-9596-c02cbce6ebce',target:'10.42.0.5/32',status:'completed',total:1,processed:1,observations:[observation]};
 const candidate={...observation,possible_matches:[],matches_truncated:false,previous_observations:[]};
-function http(handler:Handler,editor=true) {
+function http(handler:Handler,editor=true,configuration=config) {
   return mockHttp((url,options)=>{
     if(url.pathname.endsWith('/auth/me'))return json({user:{...user,roles:editor?['inventory_editor']:['inventory_reader']}});
     if(url.pathname.endsWith('/auth/csrf'))return json({csrf_token:'discovery-test-csrf'});
-    if(url.pathname.endsWith('/discovery/config'))return json(config);
+    if(url.pathname.endsWith('/discovery/config'))return json(configuration);
     if(url.pathname.includes('/discovery/resources/')&&url.pathname.endsWith('/history'))return emptyDiscoveryHistory(url);
     return handler(url,options);
   });
@@ -23,20 +24,24 @@ describe('Descoberta manual',()=>{
     http((url,options)=>{
       if(options.method==='POST') {
         writes.push(options);expect(options.headers).toMatchObject({'X-CSRF-Token':'discovery-test-csrf'});
-        if(url.pathname.endsWith('/jobs'))return json(job,202);
+        if(url.pathname.endsWith('/jobs')){
+          expect(JSON.parse(String(options.body))).toEqual({network:'10.42.0.0/24',target:'10.42.0.4 - 10.42.0.5'});
+          return json({...job,total:2,processed:2},202);
+        }
         const data=JSON.parse(String(options.body));expect(data.mode).toBe('create');expect(data.confirm_distinct).toBe(false);
         saved={...resource,...data.resource};return json({resource:saved,already_decided:false});
       }
       if(url.pathname.endsWith('/discovery/jobs'))return json({items:[]});
-      if(url.pathname.includes('/discovery/jobs/'))return json(job);
+      if(url.pathname.includes('/discovery/jobs/'))return json({...job,total:2,processed:2});
       if(url.pathname.includes('/discovery/candidates/'))return json(candidate);
       return json(saved);
     });
     renderApp('/discovery');
-    await userEvent.type(await screen.findByLabelText('Rede IPv4 CIDR ou intervalo IP'),'10.42.0.5/32');
+    await userEvent.selectOptions(await screen.findByLabelText('Âmbito da execução'),'range');
+    await userEvent.type(screen.getByLabelText('Intervalo início-fim'),'10.42.0.4 - 10.42.0.5');
     expect(screen.getByText(/timeout por ligação 0\.2s/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button',{name:'Iniciar descoberta'}));
-    expect(await screen.findByRole('progressbar')).toHaveAttribute('value','1');
+    expect(await screen.findByRole('progressbar')).toHaveAttribute('value','2');
     await userEvent.click(await screen.findByRole('link',{name:'Rever candidato'}));
     expect(await screen.findByText('Nome: não obtido. Tipo: não determinado.')).toBeInTheDocument();
     expect(screen.getByLabelText('Nome')).toHaveValue('');expect(screen.getByLabelText('Tipo de recurso')).toHaveValue('');
@@ -48,14 +53,37 @@ describe('Descoberta manual',()=>{
     await screen.findByRole('heading',{name:'Máquina revista'});expect(writes).toHaveLength(2);
     expect(JSON.parse(String(writes[1]!.body)).resource).not.toHaveProperty('credentials');
   });
-  it('preserva alvos após recusa do servidor',async()=>{
-    let writes=0;
-    http((_,options)=>{if(options.method==='POST'){writes++;return failure(400,'invalid_request');}return json({items:[]});});
+  it('envia a rede inteira como um único pedido e mostra as portas da rede escolhida',async()=>{
+    http((url,options)=>{
+      if(options.method==='POST'){
+        expect(JSON.parse(String(options.body))).toEqual({network:'10.42.0.0/24',target:'10.42.0.0/24'});
+        return json({...job,total:254,processed:0},202);
+      }
+      return url.pathname.endsWith('/jobs')?json({items:[]}):json({...job,total:254,processed:254});
+    },true,{...config,policy:{...config.policy!,networks:['10.43.0.0/24','10.42.0.0/24'],
+      network_ports:{'10.43.0.0/24':[22],'10.42.0.0/24':[443]}}});
     renderApp('/discovery');
-    await userEvent.type(await screen.findByLabelText('Rede IPv4 CIDR ou intervalo IP'),'8.8.8.8/32');
+    const networks=await screen.findByLabelText('Rede IPv4 autorizada');
+    expect(networks).toHaveValue('10.43.0.0/24');
+    expect(screen.getByText('Portas autorizadas nesta rede: TCP 22.')).toBeVisible();
+    await userEvent.selectOptions(networks,'10.42.0.0/24');
+    expect(screen.getByText('Portas autorizadas nesta rede: TCP 443.')).toBeVisible();
     await userEvent.click(screen.getByRole('button',{name:'Iniciar descoberta'}));
-    expect(await screen.findByRole('alert')).toHaveTextContent('fora das redes autorizadas');
-    expect(screen.getByLabelText('Rede IPv4 CIDR ou intervalo IP')).toHaveValue('8.8.8.8/32');expect(writes).toBe(1);
+    expect(await screen.findByRole('progressbar')).toHaveAttribute('max','254');
+  });
+  it.each([
+    ['discovery_out_of_scope','fora da rede autorizada'],
+    ['discovery_invalid_range','intervalo IPv4 válido'],
+    ['discovery_target_limit','excede o limite de alvos'],
+  ])('preserva alvos após recusa %s do servidor',async(code,message)=>{
+    let writes=0;
+    http((_,options)=>{if(options.method==='POST'){writes++;return failure(400,code);}return json({items:[]});});
+    renderApp('/discovery');
+    await userEvent.selectOptions(await screen.findByLabelText('Âmbito da execução'),'range');
+    await userEvent.type(screen.getByLabelText('Intervalo início-fim'),'8.8.8.8 - 8.8.8.10');
+    await userEvent.click(screen.getByRole('button',{name:'Iniciar descoberta'}));
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    expect(screen.getByLabelText('Intervalo início-fim')).toHaveValue('8.8.8.8 - 8.8.8.10');expect(writes).toBe(1);
   });
   it('cancela a execução e mostra o estado devolvido pelo servidor',async()=>{
     let cancelled=false;let writes=0;
@@ -98,7 +126,7 @@ describe('Descoberta manual',()=>{
     });
     renderApp('/discovery');
     expect(await screen.findByRole('button',{name:'Iniciar descoberta'})).toBeDisabled();
-    expect(screen.getByLabelText('Rede IPv4 CIDR ou intervalo IP')).toBeDisabled();
+    expect(screen.getByLabelText('Rede IPv4 autorizada')).toBeDisabled();
     expect(screen.getByRole('status')).toHaveTextContent(state==='STARTING'?'a inicializar':'bloqueada');
     expect(screen.getByRole('link',{name:job.target})).toHaveAttribute('href','/discovery/jobs/'+job.id);
     await userEvent.click(screen.getByRole('button',{name:'Iniciar descoberta'}));
@@ -124,7 +152,7 @@ describe('Descoberta manual',()=>{
       return json({items:[]});
     });
     renderApp('/discovery');
-    await userEvent.type(await screen.findByLabelText('Rede IPv4 CIDR ou intervalo IP'),'10.42.0.5/32');
+    await screen.findByLabelText('Rede IPv4 autorizada');
     await userEvent.click(screen.getByRole('button',{name:'Iniciar descoberta'}));
     await screen.findByText('É necessária recuperação administrativa antes de iniciar outra descoberta.');
     expect(screen.getByRole('button',{name:'Iniciar descoberta'})).toBeDisabled();

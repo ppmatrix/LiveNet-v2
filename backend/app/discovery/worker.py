@@ -113,9 +113,9 @@ class Worker:
                     self.coordinator.complete_attempt(identifier)
                     return True
                 self.repository.confirm_running(identifier,audit_id,self.coordinator.lease)
-            deadline=time.monotonic()+self.policy.job_timeout
+            deadline=time.monotonic()+effective_policy.job_timeout
             addresses=iter(addresses);inflight={};exhausted=False;final='completed'
-            pool=ThreadPoolExecutor(max_workers=self.policy.concurrency,thread_name_prefix='discovery-target')
+            pool=ThreadPoolExecutor(max_workers=effective_policy.concurrency,thread_name_prefix='discovery-target')
 
             def cancelled():
                 return cancel.is_set() or not self.coordinator.network_allowed(identifier)
@@ -136,7 +136,7 @@ class Worker:
                     final='cancelled' if stopping else 'interrupted';cancel.set()
                 elif time.monotonic()>=deadline:
                     final='timed_out';cancel.set()
-                while not exhausted and not cancelled() and len(inflight)<self.policy.concurrency:
+                while not exhausted and not cancelled() and len(inflight)<effective_policy.concurrency:
                     try:ip=next(addresses)
                     except StopIteration:exhausted=True;break
                     inflight[pool.submit(attempt,ip)]=ip

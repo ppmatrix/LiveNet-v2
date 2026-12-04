@@ -1,11 +1,13 @@
-"""Read-only service information for the portal administrator."""
+"""Service information and Discovery configuration for the portal administrator."""
+import json
 import re
 
 from flask import Blueprint, current_app, jsonify, request
-from sqlalchemy import func, select
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy import func, select, text
+from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 
 from app.inventory.models import Resource
+from app.discovery.policy import Policy
 from app.monitoring.api import Problem, paging, readonly, service_status
 from app.monitoring.models import Check
 from app.security.errors import SecurityError
@@ -80,3 +82,61 @@ def operations():
     )
     response.headers['Cache-Control'] = 'no-store'
     return response
+
+
+@bp.get('/discovery-policy')
+def discovery_policy():
+    caller()
+    extension = current_app.extensions['discovery']
+    policy = extension['coordinator'].policy
+    return jsonify(editable=extension.get('portal_policy', False), policy=policy.snapshot() if policy else None)
+
+
+@bp.put('/discovery-policy')
+def save_discovery_policy():
+    _, actor = caller()
+    extension = current_app.extensions['discovery']
+    coordinator = extension['coordinator']
+    if not extension.get('portal_policy'):
+        raise SecurityError(503, 'discovery_policy_unavailable', 'A edição da política de Descoberta está indisponível.')
+    request.max_content_length = 16384
+    payload = request.get_json(silent=True)
+    fields = {'network_ports', 'max_targets', 'concurrency', 'target_timeout', 'job_timeout', 'max_jobs'}
+    with coordinator.lock:
+        if coordinator.state != 'READY' or coordinator.stop.is_set() or coordinator.cancel.is_set():
+            raise SecurityError(409, 'discovery_not_ready', 'Aguarde que a Descoberta esteja pronta.')
+        if coordinator.active_attempt is not None:
+            raise SecurityError(409, 'discovery_policy_busy', 'Aguarde que a execução de Descoberta termine.')
+        try:
+            if not isinstance(payload, dict) or set(payload) != fields or not isinstance(payload['network_ports'], dict):
+                raise ValueError()
+            per_network = payload['network_ports']
+            ports = sorted({port for values in per_network.values() for port in Policy.from_ports(values)})
+            policy = Policy.from_mapping(dict(payload, networks=list(per_network), ports=ports,
+                                              network_namespace=coordinator.policy.network_namespace))
+            if policy.concurrency > 3:
+                raise ValueError()
+        except (TypeError, ValueError):
+            raise SecurityError(400, 'discovery_policy_invalid',
+                'Reveja as redes IPv4 privadas, as portas e os limites. São permitidas até três ligações em paralelo.') from None
+        try:
+            with coordinator.repository.transaction() as session:
+                coordinator.repository.ensure_lease(session, coordinator.lease)
+                session.execute(text("SET LOCAL lock_timeout='3s'"))
+                session.execute(text("SET LOCAL statement_timeout='5s'"))
+                session.execute(text('SELECT network_control.save_discovery_policy(:actor,:ns,CAST(:policy AS jsonb))'),
+                    {'actor': actor.id, 'ns': policy.network_namespace, 'policy': json.dumps(policy.snapshot())})
+        except DBAPIError as error:
+            reason = getattr(getattr(error.orig, 'diag', None), 'message_primary', '')
+            if reason == 'DISCOVERY_POLICY_BUSY':
+                raise SecurityError(409, 'discovery_policy_busy', 'Aguarde que as execuções e reservas da Descoberta terminem.') from None
+            if reason == 'DISCOVERY_POLICY_FORBIDDEN':
+                raise SecurityError(403, 'forbidden', 'Operação não permitida.') from None
+            coordinator.block('persistence_uncertain')
+            raise SecurityError(503, 'discovery_policy_unavailable', 'Não foi possível confirmar a configuração.') from None
+        except Exception:
+            coordinator.block('persistence_uncertain')
+            raise SecurityError(503, 'discovery_policy_unavailable', 'Não foi possível confirmar a configuração.') from None
+        # The old policy remains in effect until the commit is acknowledged.
+        extension['policy'] = coordinator.policy = extension['worker'].policy = policy
+    return jsonify(editable=True, policy=policy.snapshot())

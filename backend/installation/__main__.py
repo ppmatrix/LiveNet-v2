@@ -79,7 +79,7 @@ def main(argv=None):
     init.add_argument('--system-identifier');init.add_argument('--origin',default='https://localhost:8443')
     init.add_argument('--bind',default='127.0.0.1');init.add_argument('--https-port',type=int,default=8443)
     init.add_argument('--frontend-dist',required=True)
-    for name in ('inspect','inspect-identifiers','backup','provision','migrate','reconcile','grant-runtime','grant-inventory-map','grant-inventory-details','grant-proxmox-import','prepare-discovery','initial-user','install','serve','discovery-recover'):
+    for name in ('inspect','inspect-identifiers','backup','provision','migrate','reconcile','grant-runtime','grant-inventory-map','grant-inventory-details','grant-proxmox-import','prepare-discovery','install-discovery-portal','initial-user','install','serve','discovery-recover'):
         command=commands.add_parser(name)
         command.add_argument('--config',required=True)
         if name=='discovery-recover':
@@ -129,6 +129,9 @@ def main(argv=None):
             elif args.command=='migrate':result=migrate(settings,expected_application=args.application_from,expected_security=args.security_from,chain=args.chain)
             elif args.command=='reconcile':result=reconcile(settings)
             elif args.command=='serve':serve(settings,args.config);return 0
+            elif args.command=='install-discovery-portal':
+                from installation.discovery_portal import install_discovery_portal
+                result=install_discovery_portal(settings)
             elif args.command=='discovery-recover':
                 from installation.discovery import recover
                 previous=None

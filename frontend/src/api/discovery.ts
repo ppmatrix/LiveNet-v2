@@ -4,7 +4,7 @@ import { parseResource } from './inventory';
 import type { ResourceInput } from './inventory';
 import type { Resource } from './contracts';
 
-export interface DiscoveryPolicy { networks:string[]; ports:number[]; max_targets:number; concurrency:number; target_timeout:number; job_timeout:number; max_jobs:number }
+export interface DiscoveryPolicy { networks:string[]; ports:number[]; network_ports?:Record<string,number[]>; max_targets:number; concurrency:number; target_timeout:number; job_timeout:number; max_jobs:number }
 export interface DiscoveryOperational { state:'STARTING'|'READY'|'BLOCKED'; reason:string|null }
 export interface DiscoveryConfig { enabled:boolean; policy:DiscoveryPolicy|null; operational:DiscoveryOperational }
 export interface Observation {
@@ -34,14 +34,36 @@ function job(data:unknown):DiscoveryJob {
   }
   return data as unknown as DiscoveryJob;
 }
+function parsePolicy(value: unknown): DiscoveryPolicy {
+  if (!isRecord(value) || !Array.isArray(value.networks) || !value.networks.every(n => typeof n === 'string')
+      || !Array.isArray(value.ports) || !value.ports.every(n => Number.isInteger(n))
+      || !['max_targets','concurrency','target_timeout','job_timeout','max_jobs'].every(k => typeof value[k] === 'number' && Number(value[k]) > 0)
+      || (value.network_ports !== undefined && (!isRecord(value.network_ports)
+        || !Object.values(value.network_ports).every(v => Array.isArray(v) && v.every(p => Number.isInteger(p)))))) return invalidResponse();
+  return value as unknown as DiscoveryPolicy;
+}
+
+export type DiscoveryPolicyInput = Omit<DiscoveryPolicy, 'networks' | 'ports' | 'network_ports'> & {
+  network_ports: Record<string, number[]>;
+};
+
+function adminPolicy(value: unknown) {
+  if (!isRecord(value) || typeof value.editable !== 'boolean') return invalidResponse();
+  return { editable: value.editable, policy: value.policy === null ? null : parsePolicy(value.policy) };
+}
+
+export async function getAdminDiscoveryPolicy(signal: AbortSignal) {
+  return adminPolicy(await request('/admin/discovery-policy', { signal }));
+}
+
+export async function saveAdminDiscoveryPolicy(body: DiscoveryPolicyInput) {
+  return adminPolicy(await request('/admin/discovery-policy', { method: 'PUT', body, csrf: await getCsrf() }));
+}
+
 export async function getDiscoveryConfig(signal?:AbortSignal):Promise<DiscoveryConfig> {
   const data=await request('/discovery/config',{signal});
   if (!isRecord(data)||typeof data.enabled!=='boolean'||(data.enabled&&!isRecord(data.policy))) return invalidResponse();
-  if (data.enabled) {
-    const p=data.policy;
-    if (!isRecord(p)||!Array.isArray(p.networks)||!p.networks.every(n=>typeof n==='string')
-        ||!Array.isArray(p.ports)||!p.ports.every(n=>Number.isInteger(n))||!['max_targets','concurrency','target_timeout','job_timeout','max_jobs'].every(k=>typeof p[k]==='number'&&Number(p[k])>0)) return invalidResponse();
-  }
+  if (data.enabled) parsePolicy(data.policy);
   if (data.operational===undefined) data.operational={state:'BLOCKED',reason:'state_unavailable'};
   if (!isRecord(data.operational)||!['STARTING','READY','BLOCKED'].includes(String(data.operational.state))
       || !(data.operational.reason===null||typeof data.operational.reason==='string')) return invalidResponse();
@@ -53,7 +75,7 @@ export async function getJobs(signal?:AbortSignal):Promise<DiscoveryJob[]> {
   return data.items.map(job);
 }
 export async function getJob(id:string,signal?:AbortSignal):Promise<DiscoveryJob> { return job(await request('/discovery/jobs/'+encodeURIComponent(id),{signal})); }
-export async function startJob(target:string):Promise<DiscoveryJob> { return job(await request('/discovery/jobs',{method:'POST',body:{target},csrf:await getCsrf()})); }
+export async function startJob(network:string,target:string):Promise<DiscoveryJob> { return job(await request('/discovery/jobs',{method:'POST',body:{network,target},csrf:await getCsrf()})); }
 export async function cancelJob(id:string):Promise<DiscoveryJob> { return job(await request('/discovery/jobs/'+encodeURIComponent(id)+'/cancel',{method:'POST',csrf:await getCsrf()})); }
 export async function getCandidate(id:string,signal?:AbortSignal):Promise<Candidate> {
   const data=await request('/discovery/candidates/'+encodeURIComponent(id),{signal});observation(data);

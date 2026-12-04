@@ -63,6 +63,11 @@ def create_standard_app(config_file, *, rollback=False, frontend_dist=None):
     network_file=None if rollback else os.environ.get('LIVENET_NETWORK_CONFIG')
     network=NetworkSettings.load(network_file) if network_file else None
     mode,required[0]=select_mode(settings,connect,discovery_policy,network,rollback=rollback)
+    portal_policy = False
+    if mode == 'controlled':
+        from installation.discovery_portal import load_discovery_policy
+        with connect() as connection, connection.begin():
+            discovery_policy, portal_policy = load_discovery_policy(connection, discovery_policy)
     from installation.discovery import journal_for
     journal=journal_for(settings) if discovery_policy and mode!='blocked' else None
     controller_factory=None;closer=None;holder={}
@@ -84,6 +89,7 @@ def create_standard_app(config_file, *, rollback=False, frontend_dist=None):
         inventory_session_factory=RuntimeSession,security_session_factory=RuntimeSession,
         discovery_policy=discovery_policy,discovery_leader_factory=connect if discovery_policy and mode!='blocked' else None,
         discovery_journal=journal,discovery_mode=mode,discovery_controller_factory=controller_factory,identifier_closer=closer)
+    app.extensions['discovery']['portal_policy'] = portal_policy
     holder['app']=app
     if not rollback:
         app.config['PROXMOX_CONFIG_FILE'] = os.environ.get('LIVENET_PROXMOX_CONFIG')

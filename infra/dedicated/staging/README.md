@@ -739,3 +739,27 @@ RETURNING id, source_resource_id, target_resource_id, relation_type;
 As fichas e as relações `hosts` ficam preservadas. Se for necessário
 retirar uma ficha criada só para esta entrega, verificar primeiro se
 passou a ter outras referências.
+
+## 8. Configurar a Descoberta no portal
+
+Para disponibilizar a edição na instalação controlada existente, usar o
+instalador da revisão a publicar e a configuração administrativa da VM:
+
+```bash
+candidate=/caminho/para/a/revisao-candidata
+PYTHONPATH="$candidate/backend" /opt/livenet-staging/.venv/bin/python -B -m installation \
+  install-discovery-portal --config /etc/livenet-staging/private/installation.json
+```
+
+Definir `candidate` com o caminho absoluto da árvore candidata
+antes de executar o comando. A aplicação requer que a Descoberta esteja
+sem execuções ativas e sem reservas pendentes ou incertas. Esperar
+`CONFIRMED` antes de publicar o backend e o frontend. O procedimento
+mantém as revisões Alembic e a autorização original de Monitoring.
+
+Em **Administração → Âmbito da Descoberta**, indicar as redes privadas e
+as portas autorizadas por rede. Para consultar uma `/24` inteira, definir
+pelo menos **254 alvos por execução**. Depois, em **Descoberta**, selecionar
+a rede e **Rede inteira** ou **Intervalo IPv4**. O progresso e os candidatos
+são apresentados numa só execução. Para uma rede inteira, ajustar também o
+timeout por ligação e a duração máxima para o número de portas em uso.

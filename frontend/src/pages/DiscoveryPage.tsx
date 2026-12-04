@@ -28,16 +28,21 @@ export function DiscoveryPage() {
   const { session,expire }=useSession();const navigate=useNavigate();
   const load=useCallback(async (signal:AbortSignal)=>{const config=await getDiscoveryConfig(signal);return {config,jobs:config.enabled?await getJobs(signal):[]};},[]);
   const {result,retry}=useRemote(load);
+  const [network,setNetwork]=useState('');
+  const [range,setRange]=useState(false);
   const [target,setTarget]=useState('');const [pending,setPending]=useState(false);const [error,setError]=useState<string|null>(null);const [uncertain,setUncertain]=useState(false);const busy=useRef(false);
+  const policy=result.status==='success'?result.data.config.policy:null;
+  const selected=policy?.networks.includes(network)?network:policy?.networks[0]??'';
+  const ports=policy?.network_ports?.[selected]??policy?.ports??[];
   const ready=result.status==='success'&&result.data.config.operational.state==='READY';
   async function start(event:React.FormEvent) {
     event.preventDefault();if(busy.current||!ready)return;
-    if(!target.trim()){setError('Indique uma rede IPv4 CIDR ou intervalo início-fim.');return;}
+    if(range&&!target.trim()){setError('Indique um intervalo IPv4 no formato início-fim.');return;}
     busy.current=true;setPending(true);setError(null);
-    try { const job=await startJob(target.trim());navigate('/discovery/jobs/'+job.id); }
+    try { const job=await startJob(selected,range?target.trim():selected);navigate('/discovery/jobs/'+job.id); }
     catch(failure) {
       if(failure instanceof ApiError&&failure.status===401)expire();
-      else {setError(failure instanceof ApiError&&failure.status===400?'Alvos inválidos, fora das redes autorizadas ou acima do limite.':errorMessage(failure));setUncertain(!(failure instanceof ApiError)||failure.status===0||failure.status>=500);if(failure instanceof ApiError&&failure.status===503)retry();}
+      else {setError(errorMessage(failure));setUncertain(!(failure instanceof ApiError)||failure.status===0||failure.status>=500);if(failure instanceof ApiError&&failure.status===503)retry();}
     } finally {busy.current=false;setPending(false);}
   }
   return <><div className="page-heading"><div><p className="eyebrow">OBSERVAÇÕES DE REDE</p><h1>Descoberta</h1>
@@ -48,10 +53,24 @@ export function DiscoveryPage() {
       <section className="surface detail-panel"><h2>Deteção TCP sem credenciais</h2>
         <p role="status">{ready?'Descoberta pronta':result.data.config.operational.state==='STARTING'?'Descoberta a inicializar':'Descoberta bloqueada'}</p>
         {!ready&&<ErrorNotice message={operationalReasons[result.data.config.operational.reason||'']||'A prontidão não foi confirmada. Consulte o administrador; as execuções anteriores continuam disponíveis.'}/>}
-        <p>Redes autorizadas: {result.data.config.policy!.networks.join(', ')}. Portas: {result.data.config.policy!.ports.join(', ')}.</p>
+        {!session.user?.roles.includes('inventory_editor')&&<ul>{policy?.networks.map(net=><li key={net}>
+          {net} · TCP {(policy.network_ports?.[net]??policy.ports).join(', ')}
+        </li>)}</ul>}
         <p className="context-note">Máximo {result.data.config.policy!.max_targets} alvos; {result.data.config.policy!.concurrency} ligações em paralelo; timeout por ligação {result.data.config.policy!.target_timeout}s; execução até {result.data.config.policy!.job_timeout}s.</p>
         {session.user?.roles.includes('inventory_editor')&&<form onSubmit={start}>
-          <label htmlFor="discovery-target">Rede IPv4 CIDR ou intervalo IP</label><input id="discovery-target" value={target} maxLength={80} onChange={event=>setTarget(event.target.value)} disabled={pending||!ready} placeholder="CIDR ou início-fim"/>
+          <label htmlFor="discovery-network">Rede IPv4 autorizada</label>
+          <select id="discovery-network" value={selected} disabled={pending||!ready} onChange={event=>setNetwork(event.target.value)}>
+            {policy?.networks.map(net=><option key={net}>{net}</option>)}
+          </select>
+          <p>Portas autorizadas nesta rede: TCP {ports.join(', ')}.</p>
+          <label htmlFor="discovery-scope">Âmbito da execução</label>
+          <select id="discovery-scope" disabled={pending||!ready} value={range?'range':'whole'}
+            onChange={event=>setRange(event.target.value==='range')}>
+            <option value="whole">Rede inteira</option><option value="range">Intervalo IPv4</option>
+          </select>
+          {range&&<><label htmlFor="discovery-target">Intervalo início-fim</label>
+            <input id="discovery-target" value={target} maxLength={80} onChange={event=>setTarget(event.target.value)}
+              disabled={pending||!ready} placeholder="10.0.0.10 - 10.0.0.20"/></>}
           {error&&<ErrorNotice message={error}/>}
           <div className="page-actions"><button className="button" disabled={pending||uncertain||!ready}>{pending?'A iniciar…':'Iniciar descoberta'}</button>
             {uncertain&&<button type="button" className="button button-secondary" onClick={()=>{retry();setError('Consulte as execuções antes de voltar a iniciar.');}}>Consultar execuções</button>}</div>
