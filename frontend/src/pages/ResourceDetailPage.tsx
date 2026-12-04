@@ -2,7 +2,7 @@ import { ResourceKind } from '../components/ResourceKind';
 import { useCallback, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { ApiError, errorMessage, invalidResponse } from '../api/client';
-import { SSH_ALIAS } from '../api/contracts';
+import { ResourceSshActions } from '../components/ResourceSshActions';
 import { getResource } from '../api/inventory';
 import { useRemote } from '../api/useRemote';
 import { ErrorNotice, Loading } from '../components/Feedback';
@@ -13,27 +13,6 @@ import { ResourceAvailabilitySection } from '../components/ResourceAvailabilityS
 import { ResourceProxmoxSection } from '../components/ResourceProxmoxSection';
 import { ResourceIdentifiersSection } from '../components/ResourceIdentifiersSection';
 import type { Resource } from '../api/contracts';
-
-function SshCommand({ alias }: { alias: string }) {
-  const [feedback, setFeedback] = useState('');
-  if (!SSH_ALIAS.test(alias)) return <span>Alias por rever.</span>;
-  const command = 'ssh ' + alias;
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(command);
-      setFeedback('Comando copiado.');
-    } catch {
-      setFeedback('Selecione o comando e copie-o manualmente.');
-    }
-  }
-
-  return <>
-    <code>{command}</code>{' '}
-    <button type="button" className="button button-secondary" onClick={() => void copy()}>Copiar comando</button>
-    {feedback && <p role="status">{feedback}</p>}
-  </>;
-}
 
 function resourceIdentity(id:string) {
   const value=id.toLowerCase().replace(/^urn:uuid:/,'').replace(/[{}-]/g,'');
@@ -77,7 +56,7 @@ function ResourceDetailView({resourceId}:{resourceId:string}) {
         <div><dt>Estado administrativo</dt><dd><ResourceState value={resource.administrative_state} /></dd></div>
         <div><dt>Descrição</dt><dd className="preserve-lines">{resource.description || 'Sem descrição.'}</dd></div>
         <div><dt>Notas</dt><dd className="preserve-lines">{resource.notes || 'Sem notas.'}</dd></div>
-        <div><dt>Alias SSH</dt><dd>{resource.ssh_alias ? <SshCommand key={resource.ssh_alias} alias={resource.ssh_alias} /> : 'Sem alias.'}</dd></div>
+        <div><dt>Alias SSH</dt><dd>{resource.ssh_alias ? <ResourceSshActions key={resource.ssh_alias} alias={resource.ssh_alias} /> : 'Sem alias.'}</dd></div>
       </dl></section>
       <section className="surface detail-panel"><h2>Registo</h2><dl>
         <div><dt>Criado em</dt><dd>{formatDate(resource.created_at)}</dd></div>
