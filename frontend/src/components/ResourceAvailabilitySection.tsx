@@ -3,7 +3,7 @@ import { useLocation } from 'react-router';
 import { useSession } from '../auth/SessionProvider';
 import { ApiError,errorMessage } from '../api/client';
 import { useRemote } from '../api/useRemote';
-import { getChecks,getCheck,getHistory,command } from '../api/monitoring';
+import { getChecks,getCheck,getHistory,command,getTargetAuthorization,authorizeTarget } from '../api/monitoring';
 import type { Check,CheckPage } from '../api/monitoring';
 import { getIdentifiers } from '../api/identifiers';
 import type { Identifier } from '../api/identifiers';
@@ -32,6 +32,7 @@ function Availability({resourceId,archived,resourceRefreshing=false,editor,opera
   const denied=result.status==='error'&&result.error instanceof ApiError&&[401,403,404].includes(result.error.status);
   const data=denied?null:result.status==='success'?result.data:snapshot;
   const [draft,setDraft]=useState({identifier_id:'',namespace:'',port:'22',interval_seconds:'60',timeout_ms:'3000'});
+  const [operatorDraft,setOperatorDraft]=useState(false);
   const [chosen,setChosen]=useState<{id:string;ipv4:string;namespace:string}|null>(null);
   const [editing,setEditing]=useState<Check|null>(null);const [history,setHistory]=useState<Check|null>(null);
   const [identifiers,setIdentifiers]=useState<Identifier[]>([]);const [idPage,setIdPage]=useState(1);const [idMore,setIdMore]=useState(false);
@@ -45,7 +46,8 @@ function Availability({resourceId,archived,resourceRefreshing=false,editor,opera
       await command(resourceId,action,body,check??undefined);
       if(action==='create'||action==='patch'){setEditing(null);setChosen(null);setDraft({identifier_id:'',namespace:'',port:'22',interval_seconds:'60',timeout_ms:'3000'});}
       retry();setHistory(null);
-    }catch(e){if(e instanceof ApiError&&e.status===401)expire();setError(errorMessage(e));setUncertain(!(e instanceof ApiError)||e.status===0||e.status>=500||e.status===409);}
+    }catch(e){if(e instanceof ApiError&&e.status===401)expire();setError(errorMessage(e));setUncertain(!(e instanceof ApiError)||e.status===0||e.status>=500||
+      (e.status===409&&!['target_not_allowed','target_outside_scope','target_authorization_required'].includes(e.code)));}
     finally{busy.current=false;setPending(false);}
   }
   async function review(){
@@ -81,8 +83,12 @@ function Availability({resourceId,archived,resourceRefreshing=false,editor,opera
     </article>)}<div className="pagination"><p>Página {data.page} · {data.total} checks</p><button type="button" disabled={pending||page<=1} onClick={()=>setPage(page-1)}>Checks anteriores</button><button type="button" disabled={pending||page*data.per_page>=data.total} onClick={()=>setPage(page+1)}>Checks seguintes</button></div></>}
     {error&&<ErrorNotice message={error}/>}
     {uncertain&&<><p role="status">Consulte o estado atual antes de qualquer nova ação. Nenhuma escrita será repetida automaticamente.</p><button type="button" disabled={pending} onClick={()=>void review()}>Consultar disponibilidade atual</button></>}
-    {editor&&!archived&&!denied&&<form onSubmit={e=>{e.preventDefault();void mutate(editing?'patch':'create');}}>
-      <h3>{editing?'Editar check desabilitado':'Novo check desabilitado'}</h3>
+    {operator&&!editor&&!archived&&!denied&&!operatorDraft&&
+      <button type="button" className="button button-secondary" disabled={locked}
+        onClick={()=>{setOperatorDraft(true);void ids();}}>Autorizar um destino TCP</button>}
+    {(editor||operator&&operatorDraft)&&!archived&&!denied&&<form
+      onSubmit={e=>{e.preventDefault();if(editor)void mutate(editing?'patch':'create');}}>
+      <h3>{!editor?'Autorizar destino TCP':editing?'Editar check desabilitado':'Novo check desabilitado'}</h3>
       <button type="button" className="button button-secondary" disabled={pending} onClick={()=>void ids()}>Consultar associações IPv4</button>
       <label htmlFor="monitor-identifier">Associação IPv4</label><select id="monitor-identifier" value={draft.identifier_id} disabled={locked} onChange={e=>{const id=identifiers.find(i=>i.id===e.target.value);if(id){setChosen({id:id.id,ipv4:id.normalized_value,namespace:id.namespace??''});setDraft({...draft,identifier_id:id.id,namespace:id.namespace??''});}}}>
         <option value="">Selecione uma associação contextualizada</option>
@@ -90,12 +96,59 @@ function Availability({resourceId,archived,resourceRefreshing=false,editor,opera
         {identifiers.map(i=><option key={i.id} value={i.id}>{i.normalized_value} · {i.namespace}</option>)}
       </select><p>Namespace: {draft.namespace||'Não selecionado'}</p>
       {(idMore||idPage>1)&&<div><button type="button" disabled={pending||idPage<=1} onClick={()=>void ids(idPage-1)}>Associações anteriores</button><button type="button" disabled={pending||!idMore} onClick={()=>void ids(idPage+1)}>Associações seguintes</button></div>}
-      {(['port','interval_seconds','timeout_ms'] as const).map((name,i)=><div key={name}><label htmlFor={'monitor-'+name}>{['Porta TCP','Intervalo (s)','Timeout (ms)'][i]}</label><input id={'monitor-'+name} type="number" required min={name==='interval_seconds'?30:1} max={name==='port'?65535:name==='timeout_ms'?10000:2147483647} value={draft[name]} disabled={locked} onChange={e=>setDraft({...draft,[name]:e.target.value})}/></div>)}
-      <button className="button" disabled={locked||!draft.identifier_id}>{editing?'Guardar configuração':'Criar check desabilitado'}</button>
+      {(['port','interval_seconds','timeout_ms'] as const).slice(0,editor?3:1).map((name,i)=><div key={name}><label htmlFor={'monitor-'+name}>{['Porta TCP','Intervalo (s)','Timeout (ms)'][i]}</label><input id={'monitor-'+name} type="number" required min={name==='interval_seconds'?30:1} max={name==='port'?65535:name==='timeout_ms'?10000:2147483647} value={draft[name]} disabled={locked} onChange={e=>setDraft({...draft,[name]:e.target.value})}/></div>)}
+      {chosen && Number.isInteger(Number(draft.port)) && Number(draft.port) >= 1 && Number(draft.port) <= 65535 &&
+        <TargetAuthorization key={chosen.id + ':' + draft.port} resourceId={resourceId}
+          identifier={chosen.id} ipv4={chosen.ipv4} port={Number(draft.port)} operator={operator} locked={locked} />}
+      {editor&&<button className="button" disabled={locked||!draft.identifier_id}>{editing?'Guardar configuração':'Criar check desabilitado'}</button>}
       {editing&&<button type="button" disabled={pending} onClick={()=>setEditing(null)}>Cancelar edição do check</button>}
     </form>}
     {history&&!denied&&<History key={history.id} resourceId={resourceId} check={history}/>}
   </section>;
+}
+
+function TargetAuthorization({ resourceId, identifier, ipv4, port, operator, locked }: {
+  resourceId: string; identifier: string; ipv4: string; port: number; operator: boolean; locked: boolean;
+}) {
+  const { expire } = useSession();
+  const load = useCallback((signal: AbortSignal) =>
+    getTargetAuthorization(resourceId, identifier, port, signal), [resourceId, identifier, port]);
+  const { result, retry } = useRemote(load);
+  const [pending, setPending] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
+  const [failure, setFailure] = useState<string>();
+  const endpoint = ipv4 + ':' + port;
+  const state = confirmed ? 'authorized' : result.status === 'success' ? result.data : null;
+
+  async function authorize() {
+    setPending(true);
+    setFailure(undefined);
+    try {
+      setConfirmed(await authorizeTarget(resourceId, identifier, port) === 'authorized');
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) expire();
+      else setFailure(errorMessage(e));
+      retry();
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return <div>
+    <p>Destino TCP <strong>{endpoint}</strong></p>
+    {result.status === 'loading' && <p role="status">A verificar a autorização…</p>}
+    {result.status === 'error' && <p>Não foi possível confirmar a autorização de {endpoint}.</p>}
+    {state === 'unavailable' && <p>A autorização pelo portal ainda não está disponível nesta instalação.</p>}
+    {state === 'paused' && <p>As operações de rede estão pausadas. Aguarde a reposição do controlador.</p>}
+    {state === 'outside_scope' && <p>{endpoint} está fora do âmbito de rede de Monitoring. Confirme a associação e a porta ou contacte o administrador.</p>}
+    {state === 'authorization_required' && <>
+      <p>{operator ? 'Autorize o destino antes de guardar o check.' : 'Peça a um operador de Monitoring que autorize este destino.'}</p>
+      {operator && <button type="button" className="button button-secondary" disabled={locked || pending}
+        onClick={() => void authorize()}>Autorizar {endpoint}</button>}
+    </>}
+    {state === 'authorized' && <p role="status">Destino autorizado. Guarde o check desabilitado antes de o habilitar.</p>}
+    {failure && <ErrorNotice message={failure} />}
+  </div>;
 }
 
 function History({resourceId,check}:{resourceId:string;check:Check}){

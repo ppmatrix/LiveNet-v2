@@ -73,3 +73,29 @@ sudo systemd-run --scope --unit=livenet-dev-admin-web /usr/bin/setsid --fork \
 # Aguardar HTTPS e Discovery READY antes de iniciar Monitoring.
 sudo systemctl start livenet-monitoring-continuous.service
 ```
+
+### Autorizar um check pelo portal
+
+O perfil opcional `install-monitoring-portal --config <installation.json>`
+instala as funções sobre a base Application `d003a01a7230` com o perfil
+pilot já instalado. Aplicá-lo numa publicação autorizada, com a versão
+correspondente do portal e do worker. Conserva a allowlist por UUID da
+instalação, incluindo o check do ecEng. O perfil não inicia serviços,
+não altera as autorizações de Discovery e não modifica a firewall.
+
+O âmbito base do controlador e a tabela nftables do worker continuam a
+limitar as ligações. A preparação de uma rede e portas adicionais é uma
+decisão por instalação. Antes de ativar o perfil nesse âmbito, alinhar os
+limites do controlador, da sandbox e da saída do worker, preservando a
+política de Discovery configurada no portal. Se a instalação só permite
+ecEng TCP 443, o portal não pode alargar esse limite. Dentro do âmbito
+preparado, não é necessária configuração por equipamento.
+
+Na ficha, abrir **Disponibilidade**, consultar as associações IPv4 e
+confirmar o IP e a porta TCP. Um `monitoring_operator` com
+`inventory_editor` autoriza o destino exato. Um `monitoring_editor`
+com `inventory_editor` guarda o check desabilitado. Um operador usa
+**Habilitar** no check guardado. Para consultar a secção, é necessária
+a role `monitoring_reader`. Autorizar e criar não reservam operações
+nem abrem sockets. O scheduler só executa quando o check fica
+habilitado e reúne as restantes condições e limites existentes.

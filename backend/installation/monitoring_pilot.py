@@ -42,6 +42,7 @@ class PilotStore(PostgresStore):
         super().__init__(connect)
         self.endpoints = dict(endpoints)
         self.host_id = host_id
+        self.portal_targets = False
         self.configured_targets = json.dumps([
             dict(id=str(check), namespace=target.namespace, ipv4=target.ipv4, port=target.port)
             for check, target in endpoints.items()
@@ -50,6 +51,9 @@ class PilotStore(PostgresStore):
     def prepare_leader(self, connection):
         ready = connection.execute(text('SELECT monitoring.pilot_ready(:host)'), {'host': self.host_id}).scalar_one()
         require(ready is True, 'MON_PILOT_DISCOVERY_NOT_CONTROLLED')
+        self.portal_targets = connection.execute(text("""SELECT COALESCE(has_function_privilege(
+            to_regprocedure('monitoring.portal_pilot_claim(uuid,uuid,uuid,uuid,text,inet,integer)'),
+            'EXECUTE'),false)""")).scalar_one()
 
     def scheduler_snapshot(self, instance):
         # Use the existing readiness and time checks. Select pilot IDs before
@@ -58,17 +62,18 @@ class PilotStore(PostgresStore):
             self.prepare_leader(c)
             snapshot = c.execute(text('SELECT monitoring.scheduler_snapshot(:instance)'),
                                  {'instance': instance}).scalar_one()
-            checks = c.execute(text("""
+            portal = (' OR network_control.monitoring_target(v.resource_id,v.identifier_id,v.namespace,v.target_ipv4,v.port)'
+                      if self.portal_targets else '')
+            checks = c.execute(text(f"""
                 SELECT s.check_id FROM monitoring.schedule s
                 JOIN monitoring.checks c ON c.id=s.check_id
                 JOIN monitoring.check_versions v ON (v.check_id,v.revision)=(c.id,c.current_revision)
                 JOIN inventory.resource_identifiers z ON z.id=v.identifier_id
                 JOIN inventory.resources rsrc ON rsrc.id=c.resource_id
-                JOIN jsonb_to_recordset(CAST(:targets AS jsonb))
+                WHERE c.enabled AND (EXISTS (SELECT FROM jsonb_to_recordset(CAST(:targets AS jsonb))
                      AS allowed(id uuid, namespace text, ipv4 inet, port integer)
-                     ON (allowed.id,allowed.namespace,allowed.ipv4,allowed.port)
-                       =(v.check_id,v.namespace,v.target_ipv4,v.port)
-                WHERE c.enabled
+                     WHERE (allowed.id,allowed.namespace,allowed.ipv4,allowed.port)
+                       =(v.check_id,v.namespace,v.target_ipv4,v.port)){portal})
                   AND c.blocked_reason IS NULL AND s.next_due_at<=CAST(:observed AS timestamptz)
                   AND s.generation=c.authorization_generation AND z.valid_until IS NULL
                   AND z.valid_from<=CAST(:observed AS timestamptz)
@@ -95,12 +100,14 @@ class PilotStore(PostgresStore):
         if phase != 'T1':
             return super().write(phase, publish_admission=publish_admission, **params)
         target = self.endpoints.get(params['check'])
-        if target is None:
+        if target is None and not self.portal_targets:
             return None
+        function = 'portal_pilot_claim' if self.portal_targets else 'pilot_claim'
         try:
             return self._write(
-                phase, 'SELECT monitoring.pilot_claim(:run,:op,:instance,:check,:ns,CAST(:ip AS inet),:port)',
-                publish_admission=publish_admission, ns=target.namespace, ip=target.ipv4, port=target.port, **params,
+                phase, f'SELECT monitoring.{function}(:run,:op,:instance,:check,:ns,CAST(:ip AS inet),:port)',
+                publish_admission=publish_admission, ns=target.namespace if target else None,
+                ip=target.ipv4 if target else None, port=target.port if target else None, **params,
             )
         except DBAPIError as error:
             # A check may be edited, disabled or blocked between reading the

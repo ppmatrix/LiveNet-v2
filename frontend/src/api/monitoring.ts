@@ -151,6 +151,26 @@ export async function getHistory(rid:string,id:string,kind:'results'|'transition
     if(!isRecord(v)||v.check_id!==id||typeof v.id!=='string'||(kind==='results'?typeof v.technical_code!=='string':typeof v.after_state!=='string'))return invalidResponse();return v;
   });
 }
+const authorizationStates = ['authorized', 'authorization_required', 'outside_scope', 'paused', 'unavailable'] as const;
+type AuthorizationState = typeof authorizationStates[number];
+
+function authorization(data: unknown, port: number): AuthorizationState {
+  if (!isRecord(data) || data.port !== port || !authorizationStates.includes(data.state as AuthorizationState))
+    return invalidResponse();
+  return data.state as AuthorizationState;
+}
+
+export async function getTargetAuthorization(rid: string, identifier: string, port: number, signal: AbortSignal) {
+  const query = new URLSearchParams({ identifier_id: identifier, port: String(port) });
+  return authorization(await request(root(rid) + '/target-authorization', { query, signal }), port);
+}
+
+export async function authorizeTarget(rid: string, identifier: string, port: number) {
+  return authorization(await request(root(rid) + '/target-authorization', {
+    method: 'POST', body: { identifier_id: identifier, port }, csrf: await getCsrf(),
+  }), port);
+}
+
 export async function command(rid:string,action:'create'|'patch'|'enable'|'disable',body:unknown,check?:Check){
   const idempotencyKey=crypto.randomUUID();
   const path=root(rid)+(check?'/'+encodeURIComponent(check.id):'')+(['enable','disable'].includes(action)?'/'+action:'');

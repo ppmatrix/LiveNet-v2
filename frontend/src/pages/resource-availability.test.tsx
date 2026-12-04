@@ -35,6 +35,59 @@ describe('Disponibilidade Inventory',()=>{
     expect(mock.mock.calls.some(c=>String(c[0]).includes('/probe'))).toBe(false);
     expect(screen.queryByRole('button',{name:/^Habilitar /})).not.toBeInTheDocument();
   });
+  it('autoriza IP e porta, cria desabilitado e só habilita com ação explícita', async () => {
+    const writes: string[] = [];
+    let authorized = false;
+    let current: typeof check | undefined;
+    http((url, options) => {
+      if (url.pathname.endsWith('/target-authorization')) {
+        const state = { ipv4: check.ipv4, port: check.port };
+        if (options.method === 'POST') {
+          writes.push('authorize');
+          expect(options.headers).toMatchObject({ 'X-CSRF-Token': 'monitoring-csrf' });
+          expect(JSON.parse(String(options.body))).toEqual({ identifier_id: identifier.id, port: check.port });
+          authorized = true;
+        }
+        return json({ ...state, state: authorized ? 'authorized' : 'authorization_required' });
+      }
+      if (options.method === 'POST' && url.pathname.endsWith('/checks')) {
+        expect(authorized).toBe(true);
+        writes.push('create');
+        current = check;
+        return json(check, 201);
+      }
+      if (options.method === 'POST' && url.pathname.endsWith('/enable')) {
+        expect(current?.enabled).toBe(false);
+        writes.push('enable');
+        current = { ...check, enabled: true, row_version: 2, operational_condition: 'ready' };
+        return json(current);
+      }
+      return json(page(current ? [current] : []));
+    }, [...editor, 'monitoring_operator']);
+    renderApp('/inventory/' + resource.id);
+    await fill();
+    expect(await screen.findByText('10.42.0.9:22')).toBeVisible();
+    await userEvent.click(await screen.findByRole('button', { name: 'Autorizar 10.42.0.9:22' }));
+    expect(await screen.findByText(/Destino autorizado/)).toBeVisible();
+    expect(writes).toEqual(['authorize']);
+    await userEvent.click(screen.getByRole('button', { name: 'Criar check desabilitado' }));
+    const enable = await screen.findByRole('button', { name: 'Habilitar 10.42.0.9:22' });
+    expect(writes).toEqual(['authorize', 'create']);
+    await userEvent.click(enable);
+    await screen.findByRole('button', { name: 'Desabilitar 10.42.0.9:22' });
+    expect(writes).toEqual(['authorize', 'create', 'enable']);
+  });
+
+  it.each(['authorization_required', 'outside_scope'])('explica %s sem oferecer autorização a um editor', async state => {
+    http(url => url.pathname.endsWith('/target-authorization')
+      ? json({ state, port: 22 }) : json(page()));
+    renderApp('/inventory/' + resource.id);
+    await fill();
+    expect(await screen.findByText(state === 'authorization_required' ? /Peça a um operador/ : /fora do âmbito de rede/))
+      .toBeVisible();
+    expect(screen.queryByRole('button', { name: /^Autorizar/ })).not.toBeInTheDocument();
+  });
+
   it.each(['inventory_editor','monitoring_editor','monitoring_operator'])('não assume leitura a partir de %s',async role=>{
     let reads=0;http(()=>{reads++;return json(page());},[role]);renderApp('/inventory/'+resource.id);
     await screen.findByRole('heading',{name:resource.display_name});expect(screen.queryByRole('heading',{name:'Disponibilidade'})).not.toBeInTheDocument();expect(reads).toBe(0);
@@ -47,6 +100,18 @@ describe('Disponibilidade Inventory',()=>{
     renderApp('/inventory/'+resource.id);await userEvent.click(await screen.findByRole('button',{name:'Habilitar 10.42.0.9:22'}));await waitFor(()=>expect(writes).toBe(1));
     expect(screen.queryByLabelText('Porta TCP')).not.toBeInTheDocument();
   });
+  it('permite a um operador autorizar sem conceder criação de checks', async () => {
+    http(url => url.pathname.endsWith('/target-authorization')
+      ? json({ state: 'authorization_required', port: 22 }) : json(page()),
+    ['inventory_editor', 'monitoring_reader', 'monitoring_operator']);
+    renderApp('/inventory/' + resource.id);
+    await userEvent.click(await screen.findByRole('button', { name: 'Autorizar um destino TCP' }));
+    await screen.findByRole('option', { name: '10.42.0.9 · lab' });
+    await userEvent.selectOptions(screen.getByLabelText('Associação IPv4'), identifier.id);
+    expect(await screen.findByRole('button', { name: 'Autorizar 10.42.0.9:22' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Criar check desabilitado' })).not.toBeInTheDocument();
+  });
+
   it('reader não tem edição nem habilitação',async()=>{
     http(()=>json(page([check])),['inventory_reader','monitoring_reader']);renderApp('/inventory/'+resource.id);
     await screen.findByRole('heading',{name:'Disponibilidade'});await screen.findByText(/Estado confirmado: UNKNOWN/);

@@ -40,6 +40,10 @@ export function errorMessage(error: unknown): string {
   if (error.code === 'check_must_be_disabled') return 'Desabilite o check antes de editar a configuração. A edição não habilita o check.';
   if (error.code === 'identifier_closed') return 'A associação IPv4 está encerrada ou em encerramento. Selecione uma associação válida.';
   if (error.code === 'idempotency_conflict') return 'A chave do pedido já corresponde a outra ação. Consulte o estado atual.';
+  if (error.code === 'target_authorization_required') return 'Falta autorizar este IP e porta para o recurso. Use a autorização no formulário do check ou peça a um operador de Monitoring.';
+  if (error.code === 'target_outside_scope') return 'Este IP ou porta está fora do âmbito de rede de Monitoring. Confirme o destino ou contacte o administrador.';
+  if (error.code === 'target_authorization_paused') return 'A autorização está indisponível enquanto o controlador estiver pausado.';
+  if (error.code === 'target_authorization_unavailable') return 'A autorização pelo portal ainda não está disponível nesta instalação.';
   if (error.code === 'target_not_allowed') return 'O alvo ou recurso não está autorizado para habilitação.';
   if (error.status === 429) return 'Demasiadas tentativas. Aguarde antes de tentar novamente.';
   if (error.code === 'network_error') return 'Não foi possível contactar o servidor. Verifique a ligação.';
