@@ -14,6 +14,11 @@ from uuid import UUID
 TIMEOUT_SECONDS = 3
 MAX_RESPONSE_BYTES = 1024 * 1024
 VM_IDENTIFIER = "proxmox_qemu"
+LXC_IDENTIFIER = "proxmox_lxc"
+GUEST_TYPES = {
+    "qemu": (VM_IDENTIFIER, "virtual_machine"),
+    "lxc": (LXC_IDENTIFIER, "container"),
+}
 NODE_IDENTIFIER = "proxmox_node"
 CLUSTER_IDENTIFIER = "proxmox_cluster"
 SOURCE = "proxmox"
@@ -50,9 +55,10 @@ class Candidate:
     vmid: int
     name: str
     node: str
+    kind: str
 
     def public(self):
-        return dict(vmid=self.vmid, name=self.name, node=self.node)
+        return dict(vmid=self.vmid, name=self.name, node=self.node, kind=self.kind)
 
 
 @dataclass(frozen=True)
@@ -146,23 +152,31 @@ class Cluster:
             raise Unavailable from None
 
     def candidates(self):
+        candidates, _ = self.guest_inventory()
+        return candidates
+
+    def guest_inventory(self):
         data = self._get("/cluster/resources?type=vm")
         if not isinstance(data, list):
             raise Unavailable
-        candidates = {}
+        candidates, templates = {}, 0
         for row in data:
             if not isinstance(row, dict):
                 raise Unavailable
-            if row.get("type") != "qemu" or row.get("template") == 1:
+            kind = row.get("type")
+            if kind not in ("qemu", "lxc"):
+                continue
+            if row.get("template") == 1:
+                templates += 1
                 continue
             vmid, node = row.get("vmid"), row.get("node")
             if not valid_vmid(vmid) or not valid_node(node) or vmid in candidates:
                 raise Unavailable
-            name = row.get("name") or f"VM {vmid}"
+            name = row.get('name') or f"{'VM' if kind == 'qemu' else 'CT'} {vmid}"
             if not isinstance(name, str) or not name.strip() or len(name) > 255 or "\x00" in name:
                 raise Unavailable
-            candidates[vmid] = Candidate(vmid, name.strip(), node)
-        return candidates
+            candidates[vmid] = Candidate(vmid, name.strip(), node, kind)
+        return candidates, templates
 
     def nodes(self):
         data = self._get("/cluster/resources?type=node")
@@ -213,7 +227,7 @@ class Cluster:
         node = self.legacy_node
         if node is None:
             candidate = self.candidates().get(vmid)
-            if not candidate:
+            if not candidate or candidate.kind != "qemu":
                 raise Unavailable
             node = candidate.node
         return self.observe(node, vmid)

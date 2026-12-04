@@ -85,11 +85,23 @@ export async function getProxmoxMetrics(id: string, signal?: AbortSignal): Promi
   return data as ProxmoxMetrics;
 }
 
+export type ProxmoxKind = 'qemu' | 'lxc';
+
 export interface ProxmoxCandidate {
   vmid: number;
   name: string;
   node: string;
+  kind: ProxmoxKind;
+  binding?: { mode: 'registered' | 'configured'; resource_id: string };
 }
+
+export type ProxmoxDecision =
+  | { mode: 'create' }
+  | { mode: 'associate' | 'reuse'; resource_id: string; replace_host_ids?: string[] };
+
+type ProxmoxGuestApproval = Pick<ProxmoxCandidate, 'vmid' | 'name' | 'node' | 'kind'>
+  & { decision: ProxmoxDecision };
+
 export type ProxmoxApproval =
   | { vmid: number; state: 'approved'; resource_id: string; node_resource_id: string }
   | { vmid: number; state: 'review'; reason: string };
@@ -109,17 +121,30 @@ export type ProxmoxTopologyResult =
 
 export async function listProxmoxCandidates(signal?: AbortSignal): Promise<{
   items: ProxmoxCandidate[]; topology: ProxmoxTopology;
+  visibility: { known_missing: number; templates_excluded: number };
 }> {
   const data = await request('/inventory/proxmox/candidates', { signal });
   if (!isRecord(data) || !Array.isArray(data.items) || !isRecord(data.topology)
       || typeof data.topology.cluster_id !== 'string' || !Array.isArray(data.topology.nodes)
-      || !data.topology.nodes.every(node => typeof node === 'string')) return invalidResponse();
-  const items = data.items.map(item => {
+      || !data.topology.nodes.every(node => typeof node === 'string') || !isRecord(data.visibility)
+      || !Number.isSafeInteger(data.visibility.known_missing) || Number(data.visibility.known_missing) < 0
+      || !Number.isSafeInteger(data.visibility.templates_excluded) || Number(data.visibility.templates_excluded) < 0) {
+    return invalidResponse();
+  }
+  const items = data.items.map((item): ProxmoxCandidate => {
     if (!isRecord(item) || !Number.isSafeInteger(item.vmid) || typeof item.name !== 'string'
-        || typeof item.node !== 'string') return invalidResponse();
-    return { vmid: Number(item.vmid), name: item.name, node: item.node };
+        || typeof item.node !== 'string' || (item.kind !== 'qemu' && item.kind !== 'lxc')) return invalidResponse();
+    const candidate: ProxmoxCandidate = { vmid: Number(item.vmid), name: item.name, node: item.node, kind: item.kind };
+    if (item.binding !== undefined) {
+      if (!isRecord(item.binding) || typeof item.binding.resource_id !== 'string'
+          || (item.binding.mode !== 'configured' && item.binding.mode !== 'registered')) return invalidResponse();
+      candidate.binding = { mode: item.binding.mode, resource_id: item.binding.resource_id };
+    }
+    return candidate;
   });
-  return { items, topology: { cluster_id: data.topology.cluster_id, nodes: data.topology.nodes } };
+  return { items, topology: { cluster_id: data.topology.cluster_id, nodes: data.topology.nodes },
+    visibility: { known_missing: Number(data.visibility.known_missing),
+      templates_excluded: Number(data.visibility.templates_excluded) } };
 }
 
 function parseTopologyResult(value: unknown): ProxmoxTopologyResult {
@@ -138,7 +163,7 @@ function parseTopologyResult(value: unknown): ProxmoxTopologyResult {
   return invalidResponse();
 }
 
-export async function approveProxmoxCandidates(items: ProxmoxCandidate[], topology: ProxmoxTopology) {
+export async function approveProxmoxCandidates(items: ProxmoxGuestApproval[], topology: ProxmoxTopology) {
   const data = await request('/inventory/proxmox/approvals', {
     method: 'POST', body: { items, topology }, csrf: await getCsrf(),
   });

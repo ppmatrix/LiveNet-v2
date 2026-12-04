@@ -219,16 +219,20 @@ def _import_cluster():
 @inventory_bp.get("/proxmox/candidates")
 def list_proxmox_candidates():
     from app.inventory.proxmox import Unavailable
+    from app.inventory.proxmox_import import review_inventory
 
     dependencies, identity = _caller()
-    _read_scope(dependencies, identity)
+    scope = _read_scope(dependencies, identity)
     try:
         cluster = _import_cluster()
-        items = [candidate.public() for candidate in cluster.candidates().values()]
+        upstream, templates = cluster.guest_inventory()
         topology = dict(cluster_id=cluster.cluster_id, nodes=cluster.nodes())
     except Unavailable:
         raise InventoryHTTPError(503, "proxmox_unavailable", "Não foi possível consultar o Proxmox.") from None
-    response = jsonify(items=sorted(items, key=lambda item: item["vmid"]), topology=topology)
+    with dependencies.open_session() as session, session.begin():
+        items, missing = review_inventory(session, scope, cluster, upstream)
+    response = jsonify(items=sorted(items, key=lambda item: item["vmid"]), topology=topology,
+                       visibility=dict(known_missing=missing, templates_excluded=templates))
     response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -237,7 +241,7 @@ def list_proxmox_candidates():
 def approve_proxmox_candidates():
     from sqlalchemy import and_
 
-    from app.inventory.proxmox import Candidate, Unavailable, valid_node, valid_vmid
+    from app.inventory.proxmox import Unavailable, valid_node
     from app.inventory.proxmox_import import approve
 
     dependencies, identity = _caller()
@@ -253,14 +257,8 @@ def approve_proxmox_candidates():
     items = payload.get("items")
     if not isinstance(items, list) or len(items) > 20 or not (items or topology):
         raise InventoryValidationError("Selecione até 20 candidatos ou aprove a topologia.")
-    selection = []
-    for item in items:
-        if (not isinstance(item, dict) or set(item) != {"vmid", "node", "name"}
-                or not valid_vmid(item["vmid"]) or not valid_node(item["node"])
-                or not isinstance(item["name"], str) or not 1 <= len(item["name"]) <= 255):
-            raise InventoryValidationError("Candidato Proxmox inválido.")
-        selection.append(Candidate(**item))
-    if len({candidate.vmid for candidate in selection}) != len(selection):
+    selection = [_validate_proxmox_guest(item) for item in items]
+    if len({approval.candidate.vmid for approval in selection}) != len(selection):
         raise InventoryValidationError("Candidato Proxmox repetido.")
     try:
         cluster = _import_cluster()
@@ -271,6 +269,29 @@ def approve_proxmox_candidates():
     except Unavailable:
         raise InventoryHTTPError(503, "proxmox_unavailable", "Não foi possível consultar o Proxmox.") from None
     return jsonify(items=results, topology=outcome) if topology else jsonify(items=results)
+
+
+def _validate_proxmox_guest(item):
+    from app.inventory.proxmox import Candidate, valid_node, valid_vmid
+    from app.inventory.proxmox_import import GuestApproval
+
+    if (not isinstance(item, dict) or set(item) - {"vmid", "node", "name", "kind", "decision"}
+            or not valid_vmid(item.get("vmid")) or not valid_node(item.get("node"))
+            or not isinstance(item.get("name"), str) or not 1 <= len(item["name"]) <= 255
+            or item.get("kind") not in ("qemu", "lxc")):
+        raise InventoryValidationError("Candidato Proxmox inválido.")
+    candidate = Candidate(item["vmid"], item["name"], item["node"], item["kind"])
+    decision = item.get("decision")
+    if (not isinstance(decision, dict) or set(decision) - {"mode", "resource_id", "replace_host_ids"}
+            or decision.get("mode") not in ("associate", "create", "reuse")):
+        raise InventoryValidationError("Confirme a associação ou criação do recurso.")
+    mode = decision["mode"]
+    resource = validate_resource_id(decision.get("resource_id")) if mode in ("associate", "reuse") else None
+    hosts = decision.get("replace_host_ids", [])
+    if (not isinstance(hosts, list) or len(hosts) > 20
+            or (mode == "create" and ("resource_id" in decision or hosts))):
+        raise InventoryValidationError("Confirmação de alojamento inválida.")
+    return GuestApproval(candidate, mode, resource, frozenset(validate_resource_id(id_) for id_ in hosts))
 
 
 def _validate_proxmox_topology(value, valid_node):

@@ -414,13 +414,25 @@ confirmar que a disponibilidade continua a vir do check TCP
 
 ## 6. Aprovar VMs QEMU do cluster pelo portal
 
-O portal consulta `GET /api2/json/cluster/resources?type=vm` e apresenta
-apenas VMs QEMU acessíveis ao token. O Proxmox filtra os resultados por
-`VM.Audit` em `/vms/<VMID>`. Aplicar essa role ao utilizador e ao token
-com separação de privilégios nos dois caminhos escolhidos, começando por
-`/vms/108`. O nome do nó vem da entrada da VM. A listagem não exige
-permissões de leitura nos nós. O detalhe mantém a mesma consulta QEMU de
-estado do piloto. [Endpoint de inventário e ACL no código Proxmox](https://raw.githubusercontent.com/proxmox/pve-manager/master/PVE/API2/Cluster.pm)
+O portal consulta `GET /api2/json/cluster/resources?type=vm` para listar
+as VMs QEMU e os contentores LXC que o token consegue ler. Os modelos
+(templates) são contados à parte. Os filtros de tipo e nó no portal só
+alteram a lista apresentada. Uma associação conhecida ausente da resposta
+é assinalada e conserva o seu alojamento. A API não indica se omitiu outros
+convidados. A lista de nós é uma consulta separada, com outras permissões.
+`existing_vms` identifica fichas do piloto, sem limitar os VMIDs listados.
+O detalhe de métricas continua a usar a consulta de estado QEMU.
+[Endpoint de inventário e ACL no código Proxmox](https://raw.githubusercontent.com/proxmox/pve-manager/master/PVE/API2/Cluster.pm)
+
+Em **Datacenter → Permissions**, criar ou reutilizar uma role que contenha
+apenas `VM.Audit`. Para ler todos os convidados do cluster, atribuir essa
+role em `/vms` com **Propagate**. Para ler um grupo delimitado, colocar os
+convidados num *resource pool* dedicado e atribuir a role em
+`/pool/<id-do-pool>`, com **Propagate**. Com token de privilégios
+separados, atribuir no mesmo âmbito ao utilizador e ao token. As permissões
+efetivas são a intersecção das duas atribuições. Preservar a CA, a origem
+HTTPS e o ficheiro privado do token.
+[Guia de permissões e tokens Proxmox](https://pve.proxmox.com/pve-docs/pve-admin-guide.pdf)
 
 1. Preparar o backend e o frontend da mesma revisão usando a publicação
    incremental do passo 5. Conservar o ficheiro antigo para reversão.
@@ -460,12 +472,19 @@ estado do piloto. [Endpoint de inventário e ACL no código Proxmox](https://raw
 
 4. Em **Inventário → Consultar Proxmox**, confirmar que uma conta
    `inventory_reader` pode consultar a lista. Com `inventory_editor`,
-   selecionar a VM 108 e a segunda VM autorizada e aprovar. A aprovação
-   confirma novamente os candidatos no cluster, sem confiar no nó enviado
-   pelo browser. Confirmar que 108 conserva a ficha, as métricas, a relação
-   **eceng-final → ecEng** e o check TCP existente. Abrir a ficha da segunda
-   VM pelo resultado e repetir a aprovação para confirmar a reutilização
-   da ficha e da relação.
+   selecionar as entradas a aprovar. Para cada primeira associação,
+   escolher **Criar ficha nova** ou confirmar o UUID da ficha existente,
+   incluindo a VM 108. O nome sugere fichas, mas a consulta de inventário
+   Proxmox não fornece um IP do convidado verificado. Em caso de dúvida,
+   confirmar o UUID na ficha e no histórico da Descoberta.
+   Usar **Aprovar topologia e entradas** para confirmar até 20 entradas
+   em conjunto. A aprovação reconfirma os convidados e os seus nós no
+   Proxmox. Nas consultas seguintes, o portal reutiliza as identidades
+   já registadas. Se o nó mudar, aprovar a atualização. Uma relação manual
+   divergente só termina mediante confirmação explícita na revisão.
+   Confirmar que 108 conserva a ficha, as métricas, a relação
+   **eceng-final → ecEng** e o check TCP existente.
+
 5. Abrir **Ver no Mapa** no resultado da aprovação da segunda VM e
    confirmar o alojador. O acesso pelo Mapa do Inventário continua a
    mostrar **pve02 → eceng-final → ecEng** quando as relações estiverem
@@ -628,12 +647,10 @@ o privilégio permanece na base, mesmo com a revisão anterior restaurada.
 )
 ```
 
-Depois de escolher a segunda VM, em **Datacenter → Permissions** do Proxmox,
-adicionar a role com `VM.Audit` ao utilizador e ao token existentes no caminho
-exato `/vms/<VMID-da-segunda-VM>`. Conservar `/vms/108`. Se já existir uma
-ficha para a segunda VM, acrescentar o par VMID/UUID a `existing_vms` antes
-de aprovar. Para um nó já inventariado, proceder do mesmo modo em
-`existing_nodes`.
+Esta conversão preserva as associações do piloto. Para alargar a lista,
+usar o âmbito de leitura propagado ou o *resource pool* descrito acima.
+Associar as novas fichas existentes na revisão do portal, incluindo as
+dos nós já inventariados.
 
 Validar com **Inventário → Consultar Proxmox**. Comparar a lista do Inventário
 antes e depois de apenas consultar os candidatos. Aprovar 108 e confirmar

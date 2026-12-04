@@ -1,16 +1,26 @@
-"""Transactional approval of QEMU candidates from the configured cluster."""
+"""Transactional approval of guests and topology from the configured Proxmox cluster."""
 
-from uuid import uuid4
+from dataclasses import dataclass
+from uuid import UUID, uuid4
 
 from sqlalchemy import and_, func, or_, select, text
 
 from app.audit.service import record_audit_event
 from app.inventory import service
 from app.inventory.models import Resource, ResourceIdentifier, ResourceRelation
-from app.inventory.proxmox import CLUSTER_IDENTIFIER, NODE_IDENTIFIER, SOURCE, VM_IDENTIFIER
+from app.inventory.proxmox import Candidate, CLUSTER_IDENTIFIER, GUEST_TYPES, LXC_IDENTIFIER, NODE_IDENTIFIER, SOURCE, VM_IDENTIFIER
 
 
 APPROVAL_LOCK = 701030118
+GUEST_IDENTIFIERS = (VM_IDENTIFIER, LXC_IDENTIFIER)
+
+
+@dataclass(frozen=True)
+class GuestApproval:
+    candidate: Candidate
+    mode: str
+    resource_id: UUID | None = None
+    replace_host_ids: frozenset[UUID] = frozenset()
 
 
 class ImportConflict(Exception):
@@ -31,7 +41,39 @@ def _identifier(session, *, kind, key, cluster, now):
     )).all()
 
 
-def _bind(session, caller, identity, scope, cluster, kind, key, name, resource_type, explicit, now, *, require_active=False):
+def review_inventory(session, scope, cluster, candidates):
+    """Return visible bindings and reliable evidence of previously known IDs missing upstream."""
+    now = session.scalar(select(func.statement_timestamp()))
+    identifier = ResourceIdentifier
+    rows = session.execute(select(identifier.identifier_type, identifier.normalized_value, Resource.id)
+                           .join(Resource, Resource.id == identifier.resource_id).where(
+        scope, identifier.identifier_type.in_(GUEST_IDENTIFIERS), identifier.source_type == SOURCE,
+        identifier.namespace == cluster.cluster_id, active(identifier, now),
+    ))
+    kind_for = {identifier_type: kind for kind, (identifier_type, _) in GUEST_TYPES.items()}
+    matches = {}
+    for kind, key, rid in rows:
+        matches.setdefault((kind_for[kind], key), []).append(rid)
+    known = set(matches)
+    configured = set(session.scalars(select(Resource.id).where(
+        scope, Resource.id.in_(cluster.existing_vms.values()), Resource.resource_type == "virtual_machine",
+        Resource.archived_at.is_(None), Resource.administrative_state != "archived",
+    ))) if cluster.existing_vms else set()
+    known.update(("qemu", str(vmid)) for vmid, rid in cluster.existing_vms.items() if rid in configured)
+    missing = known - {(candidate.kind, str(candidate.vmid)) for candidate in candidates.values()}
+    items = []
+    for candidate in candidates.values():
+        item = candidate.public()
+        bindings = matches.get((candidate.kind, str(candidate.vmid)), [])
+        if len(bindings) == 1:
+            item["binding"] = {"mode": "registered", "resource_id": str(bindings[0])}
+        elif not bindings and candidate.kind == "qemu" and cluster.existing_vms.get(candidate.vmid) in configured:
+            item["binding"] = {"mode": "configured", "resource_id": str(cluster.existing_vms[candidate.vmid])}
+        items.append(item)
+    return items, len(missing)
+
+
+def _bind(session, caller, identity, scope, cluster, kind, key, name, resource_type, explicit, now, *, require_active=False, allow_name_collision=False):
     matches = _identifier(session, kind=kind, key=key, cluster=cluster, now=now)
     if len(matches) > 1 or matches and explicit and matches[0].resource_id != explicit:
         raise ImportConflict("identity_conflict", subject=name)
@@ -48,7 +90,7 @@ def _bind(session, caller, identity, scope, cluster, kind, key, name, resource_t
             Resource.resource_type == resource_type, func.lower(Resource.display_name) == func.lower(name),
             Resource.archived_at.is_(None), Resource.administrative_state != "archived",
         ).limit(1))
-        if collision:
+        if collision and not allow_name_collision:
             raise ImportConflict("association_required", subject=name)
         data = dict(resource_type=resource_type, display_name=name, description=None, attributes={})
         if caller.can_create(identity, data) is not True:
@@ -57,7 +99,7 @@ def _bind(session, caller, identity, scope, cluster, kind, key, name, resource_t
 
     previous = session.scalars(select(ResourceIdentifier.id).where(
         ResourceIdentifier.resource_id == resource.id,
-        ResourceIdentifier.identifier_type.in_((VM_IDENTIFIER, NODE_IDENTIFIER, CLUSTER_IDENTIFIER)),
+        ResourceIdentifier.identifier_type.in_((*GUEST_IDENTIFIERS, NODE_IDENTIFIER, CLUSTER_IDENTIFIER)),
         active(ResourceIdentifier, now),
     )).all()
     if any(not matches or binding != matches[0].id for binding in previous):
@@ -74,12 +116,29 @@ def _bind(session, caller, identity, scope, cluster, kind, key, name, resource_t
     return resource, not matches
 
 
-def _approve(session, caller, identity, scope, cluster, candidate):
+def _approve(session, caller, identity, scope, cluster, candidate, approval):
     now = session.scalar(select(func.clock_timestamp()))
     vmid, node = candidate.vmid, candidate.node
     cluster_id = cluster.cluster_id
-    vm, vm_new = _bind(session, caller, identity, scope, cluster_id, VM_IDENTIFIER, str(vmid),
-                       candidate.name, "virtual_machine", cluster.existing_vms.get(vmid), now)
+    kind, resource_type = GUEST_TYPES[candidate.kind]
+    other_kind = LXC_IDENTIFIER if kind == VM_IDENTIFIER else VM_IDENTIFIER
+    if _identifier(session, kind=other_kind, key=str(vmid), cluster=cluster_id, now=now):
+        raise ImportConflict("identity_conflict")
+    configured = cluster.existing_vms.get(vmid)
+    if configured and candidate.kind != "qemu":
+        raise ImportConflict("identity_conflict")
+    matches = _identifier(session, kind=kind, key=str(vmid), cluster=cluster_id, now=now)
+    if approval.mode == "reuse" and (len(matches) != 1 or matches[0].resource_id != approval.resource_id):
+        raise ImportConflict("identity_conflict")
+    if approval.mode == "create" and matches:
+        raise ImportConflict("identity_conflict")
+    if configured and approval.resource_id and configured != approval.resource_id:
+        raise ImportConflict("identity_conflict")
+    if configured and approval.mode == "create":
+        raise ImportConflict("association_required")
+    vm, vm_new = _bind(session, caller, identity, scope, cluster_id, kind, str(vmid), candidate.name,
+                       resource_type, approval.resource_id or configured, now,
+                       allow_name_collision=approval.mode == "create")
     host, host_new = _bind(session, caller, identity, scope, cluster_id, NODE_IDENTIFIER, node,
                            node, "physical_host", cluster.existing_nodes.get(node), now)
     relation = ResourceRelation
@@ -90,27 +149,34 @@ def _approve(session, caller, identity, scope, cluster, candidate):
         or_(relation.valid_until.is_(None), relation.valid_until > now),
     ).with_for_update()).all()
     matching = False
-    changed = False
+    closed = []
+    reviewed = approval.replace_host_ids
+    visible_reviewed = set(session.scalars(select(Resource.id).where(
+        scope, Resource.id.in_(reviewed),
+    ))) if reviewed else set()
     for row in relations:
         if row.source_resource_id == host.id and row.valid_from <= now:
             matching = True
-        elif row.source_type != SOURCE or row.source_instance != cluster_id or row.valid_from >= now:
+            continue
+        managed = row.source_type == SOURCE and row.source_instance == cluster_id
+        confirmed = row.source_type == "manual" and row.source_resource_id in visible_reviewed
+        if row.valid_from >= now or not (managed or confirmed):
             raise ImportConflict("hosting_conflict")
-        else:
-            row.valid_until = row.updated_at = now
-            changed = True
+        row.valid_until = row.updated_at = now
+        closed.append(str(row.id))
     if not matching:
         session.add(relation(
             id=uuid4(), source_resource_id=host.id, target_resource_id=vm.id,
             relation_type="hosts", source_type=SOURCE, source_instance=cluster_id,
-            evidence={"method": "cluster/resources", "node": node, "vmid": vmid,
+            evidence={"method": "cluster/resources", "node": node, "vmid": vmid, "kind": candidate.kind,
                       "approved_by": str(identity.actor_id), "observed_at": now.isoformat()},
             valid_from=now, created_at=now, updated_at=now,
         ))
-    if vm_new or host_new or changed or not matching:
+    if vm_new or host_new or closed or not matching:
         record_audit_event(session, actor_type=identity.actor_type, actor_id=identity.actor_id,
             action="inventory.proxmox.approved", entity_type="inventory.resource", entity_id=vm.id,
-            outcome="success", changes={"cluster": cluster_id, "vmid": vmid, "node": node})
+            outcome="success", changes={"cluster": cluster_id, "vmid": vmid, "node": node, "kind": candidate.kind,
+                "closed_host_relations": closed})
     return dict(vmid=vmid, state="approved", resource_id=str(vm.id), node_resource_id=str(host.id))
 
 
@@ -195,7 +261,7 @@ def approve(session, caller, identity, scope, cluster, selection, topology=None)
     if topology is not None:
         nodes = cluster.nodes()
         if (topology["cluster_id"] != cluster.cluster_id or topology["nodes"] != nodes
-                or any(visible.get(vm.vmid) != vm or vm.node not in nodes for vm in selection)):
+                or any(visible.get(a.candidate.vmid) != a.candidate or a.candidate.node not in nodes for a in selection)):
             return [], dict(state="review", reason="topology_changed")
         try:
             with session.begin_nested():
@@ -203,14 +269,15 @@ def approve(session, caller, identity, scope, cluster, selection, topology=None)
         except ImportConflict as error:
             return [], dict(state="review", reason=error.code, **error.details)
     results = []
-    for requested in selection:
+    for approval in selection:
+        requested = approval.candidate
         candidate = visible.get(requested.vmid)
         if candidate != requested:
             results.append(dict(vmid=requested.vmid, state="review", reason="candidate_changed"))
             continue
         try:
             with session.begin_nested():
-                result = _approve(session, caller, identity, scope, cluster, candidate)
+                result = _approve(session, caller, identity, scope, cluster, candidate, approval)
         except ImportConflict as error:
             result = dict(vmid=requested.vmid, state="review", reason=error.code)
         results.append(result)
