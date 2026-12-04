@@ -1,6 +1,6 @@
-import { screen,waitFor,render } from '@testing-library/react';
+import { act,fireEvent,screen,waitFor,render,within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe,it,expect } from 'vitest';
+import { describe,it,expect,vi } from 'vitest';
 import { mockHttp,json,failure,resource,user } from '../test/http';
 import type { Handler } from '../test/http';
 import { renderApp } from '../test/renderApp';
@@ -71,6 +71,110 @@ describe('Disponibilidade Inventory',()=>{
     await userEvent.click(activate);
     await screen.findByRole('button',{name:'Desabilitar 10.42.0.9:22'});
     expect(writes).toHaveLength(1);
+  });
+
+  it.each(['inline','identificadores'])('regista IPv4 em %s e lê a primeira execução sem sair da ficha', async where => {
+    vi.useFakeTimers();
+    try {
+      let saved=false;
+      let enabled=false;
+      let firstResult=false;
+      let reads=0;
+      const writes:string[]=[];
+      const tick=(ms:number)=>act(async()=>{await vi.advanceTimersByTimeAsync(ms);});
+      mockHttp((url,options)=>{
+        const method=options.method??'GET';
+        if(url.pathname.endsWith('/auth/me'))return json({user:{...user,roles:[...editor,'monitoring_operator']}});
+        if(url.pathname.endsWith('/auth/csrf'))return json({csrf_token:'monitoring-csrf'});
+        if(url.pathname.endsWith('/inventory/resources/'+resource.id))return json({...resource,row_version:saved?2:1});
+        if(url.pathname.endsWith('/identifiers')){
+          if(method==='POST'){
+            writes.push('registre');
+            expect(JSON.parse(String(options.body))).toMatchObject({
+              identifier_value:identifier.normalized_value,namespace:'lab',row_version:1,
+            });
+            saved=true;
+            return json({identifier,resource_row_version:2,changed:true},201);
+          }
+          return json({...page(saved?[identifier]:[]),resource_row_version:saved?2:1});
+        }
+        if(url.pathname.endsWith('/history'))return json({resource_id:resource.id,...page()});
+        if(url.pathname.endsWith('/target-authorization')){
+          expect(saved).toBe(true);
+          return json({state:'authorization_required',port:22});
+        }
+        const current={...check,enabled:true,operational_condition:'ready',
+          last_result:firstResult?{technical_code:'connected',completed_at:'2026-11-26T12:00:15Z'}:null};
+        if(url.pathname.endsWith('/checks/add')&&method==='POST'){
+          writes.push('ativar');
+          expect(JSON.parse(String(options.body))).toMatchObject({identifier_id:identifier.id,activate:true});
+          enabled=true;
+          return json(current,201);
+        }
+        expect(url.pathname.endsWith('/checks')).toBe(true);
+        reads+=1;
+        return json({...page(enabled?[current]:[]),service:{
+          state:'leader_present',network_paused:false,observed_at:'2026-11-26T12:00:00Z',
+        }});
+      });
+
+      renderApp('/inventory/'+resource.id);
+      await tick(0);
+      fireEvent.click(screen.getByRole('button',{name:'Adicionar check TCP'}));
+      await tick(0);
+      const add=screen.getByRole('group',{name:'Novo check TCP'});
+      expect(within(add).getByLabelText('Associação IPv4')).toBeDisabled();
+      expect(within(add).getByRole('button',{name:'Adicionar e ativar'})).toBeDisabled();
+
+      const registrar=within(screen.getByRole('region',{
+        name:where==='inline'?'Registar IPv4 para o check':'Identificadores',
+      }));
+      fireEvent.change(registrar.getByLabelText('Endereço IPv4'),{target:{value:identifier.normalized_value}});
+      fireEvent.change(registrar.getByLabelText('Namespace lógico'),{target:{value:'lab'}});
+      const register=registrar.getByRole('button',{name:where==='inline'?'Registar IPv4':'Adicionar IPv4'});
+      expect(register).toBeEnabled();
+      fireEvent.click(register);
+      await tick(0);
+      expect(within(add).getByLabelText('Associação IPv4')).toHaveValue(identifier.id);
+      expect(within(add).getByText('10.42.0.9:22')).toBeVisible();
+      expect(writes).toEqual(['registre']);
+
+      fireEvent.click(within(add).getByRole('button',{name:'Adicionar e ativar'}));
+      await tick(0);
+      const article=within(screen.getByRole('article',{name:'Check 10.42.0.9:22'}));
+      expect(article.getByText('A aguardar primeira execução')).toBeVisible();
+      expect(writes).toEqual(['registre','ativar']);
+      firstResult=true;
+      await tick(15_000);
+      expect(article.queryByText('A aguardar primeira execução')).not.toBeInTheDocument();
+      expect(article.getByText(/Última causa: Ligação estabelecida/)).toBeVisible();
+      const lastRead=reads;
+      await tick(15_000);
+      expect(reads).toBe(lastRead);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('mostra o motivo junto ao check e deixa de consultar ao detetar um bloqueio', async () => {
+    vi.useFakeTimers();
+    try {
+      let reads=0;
+      let blocked=false;
+      const tick=(ms:number)=>act(async()=>{await vi.advanceTimersByTimeAsync(ms);});
+      http(()=>{
+        reads+=1;
+        return json({...page([{...check,enabled:true,operational_condition:blocked?'blocked_controller':'ready'}]),
+          service:{state:blocked?'inactive':'leader_present',network_paused:false,observed_at:'2026-11-26T12:00:00Z'}});
+      },['inventory_reader','monitoring_reader']);
+      renderApp('/inventory/'+resource.id);
+      await tick(0);
+      expect(screen.getByText('A aguardar primeira execução')).toBeVisible();
+      blocked=true;
+      await tick(15_000);
+      const article=within(screen.getByRole('article',{name:'Check 10.42.0.9:22'}));
+      expect(article.getByText(/o worker Monitoring está parado ou sem liderança/)).toBeVisible();
+      await tick(15_000);
+      expect(reads).toBe(2);
+    } finally { vi.useRealTimers(); }
   });
 
   it('pede a escolha entre vários IPv4 e bloqueia os dois botões fora do âmbito', async () => {

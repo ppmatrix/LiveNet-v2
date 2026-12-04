@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import { Link } from 'react-router';
 import { errorMessage } from '../api/client';
-import { getOverview } from '../api/monitoring';
+import { getOverview, MONITORING_REFRESH_MS } from '../api/monitoring';
 import type { Overview, OverviewCheck } from '../api/monitoring';
 import { useRemote } from '../api/useRemote';
 import { ErrorNotice, Loading } from '../components/Feedback';
@@ -33,7 +33,7 @@ function executionBlock(check: OverviewCheck, service: Overview['service']): str
 export function MonitoringPage() {
   const [page, setPage] = useState(1);
   const load = useCallback((signal: AbortSignal) => getOverview(page, signal), [page]);
-  const { result, retry } = useRemote(load, 15_000);
+  const { result, retry } = useRemote(load, MONITORING_REFRESH_MS);
 
   return <>
     <div className="page-heading">

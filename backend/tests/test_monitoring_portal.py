@@ -187,3 +187,44 @@ def test_add_enabled_is_atomic_and_retries_reuse_the_check(api, pilot_profile, m
         assert sql(c,'SELECT count(*) FROM monitoring.checks').scalar_one()==2
         assert sql(c,'SELECT count(*) FROM network_control.operations').scalar_one()==0
         assert sql(c,"SELECT count(*) FROM audit.events WHERE action='monitoring.target.authorized'").scalar_one()==2
+
+
+def test_new_resource_registers_ipv4_activates_and_reads_first_result(api, controlled, pilot_profile):
+    from test_security_api import ORIGIN, csrf
+
+    s = api.s
+    install_monitoring_portal(s.pg.settings)
+    with s.pg.admin.begin() as c:
+        sql(c,'DELETE FROM inventory.resource_identifiers WHERE resource_id=:rid',rid=s.rid)
+    path = f'/api/v1/inventory/resources/{s.rid}/identifiers'
+    assert api.client.get(path,base_url=ORIGIN).json['items'] == []
+    added = api.client.post(path,base_url=ORIGIN,
+                           headers={'Origin':ORIGIN,'X-CSRF-Token':csrf(api.client)},
+                           json={'identifier_value':'10.42.0.19','namespace':'lab','row_version':1,
+                                 'confirm_shared':False,'conflict_revision':None})
+    assert added.status_code == 201, added.json
+    association = added.json['identifier']
+    assert [row['id'] for row in api.client.get(path,base_url=ORIGIN).json['items']] == [association['id']]
+
+    host = uuid4()
+    controlled.make(host_id=host).acquire()
+    raw = Raw()
+    storage = PilotStore(lambda:s.connect(WORKER),{},host)
+    worker = Scheduler(storage,host,socket_factory=lambda *_:raw,prepare_leader=storage.prepare_leader)
+    worker.start()
+    try:
+        posted = api.request('POST','/add',dict(identifier_id=association['id'],namespace='lab',port=22,activate=True),
+                             **{'Idempotency-Key':str(uuid4())})
+        assert posted.status_code == 201 and posted.json['enabled'] is True
+        check_id = posted.json['id']
+        first = api.request('GET').json['items'][0]
+        assert first['operational_condition'] == 'ready' and first['last_result'] is None
+        assert raw.calls == 0
+        due(s,check_id)
+        assert worker.tick() == 1
+        finish(worker)
+        observed = api.request('GET').json['items'][0]
+        assert observed['id'] == check_id and observed['last_result']['technical_code'] == 'connected'
+        assert observed['last_result']['completed_at'] and raw.closed
+    finally:
+        assert worker.close()

@@ -1,5 +1,7 @@
 import { invalidResponse,isRecord,request } from './client';
 import { getCsrf } from './auth';
+
+export const MONITORING_REFRESH_MS = 15_000;
 export interface Check {
   id:string;resource_id:string;identifier_id:string;namespace:string;ipv4:string;port:number;
   interval_seconds:number;timeout_ms:number;row_version:number;revision:number;enabled:boolean;

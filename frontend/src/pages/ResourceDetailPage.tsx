@@ -28,6 +28,7 @@ export function ResourceDetailPage() {
 
 function ResourceDetailView({resourceId}:{resourceId:string}) {
   const { session } = useSession();
+  const [identifiersRevision,setIdentifiersRevision] = useState(0);
   const [snapshot,setSnapshot] = useState<Resource|null>(null);
   const load = useCallback(async (signal: AbortSignal) => {
     const data=await getResource(resourceId,signal);
@@ -39,6 +40,10 @@ function ResourceDetailView({resourceId}:{resourceId:string}) {
   const accessDenied=result.status==='error'&&result.error instanceof ApiError&&[401,403,404].includes(result.error.status);
   const resource = accessDenied?null:result.status === 'success'?result.data:snapshot;
   const refreshing=result.status!=='success';
+  function identifiersChanged() {
+    setIdentifiersRevision(value => value + 1);
+    retry();
+  }
   return <>
     <Link className="back-link" to="/inventory">← Voltar ao inventário</Link>
     <div className="page-heading"><div><p className="eyebrow">DETALHE DO RECURSO</p><h1>{resource?.display_name || 'Recurso'}</h1>
@@ -68,9 +73,10 @@ function ResourceDetailView({resourceId}:{resourceId:string}) {
         <ResourceProxmoxSection key={resource.id} resourceId={resource.id} />}
       <ResourceDiscoverySection key={resource.id} resourceId={resource.id}/>
       <ResourceIdentifiersSection key={'identifiers-'+resource.id} resourceId={resource.id}
-        archived={resource.administrative_state==='archived'||!!resource.archived_at} resourceRefreshing={refreshing} onChanged={retry}/>
+        archived={resource.administrative_state==='archived'||!!resource.archived_at} resourceRefreshing={refreshing} revision={identifiersRevision} onChanged={identifiersChanged}/>
       <ResourceAvailabilitySection key={'availability-'+resource.id} resourceId={resource.id}
-        archived={resource.administrative_state==='archived'||!!resource.archived_at} resourceRefreshing={refreshing}/>
+        archived={resource.administrative_state==='archived'||!!resource.archived_at} resourceRefreshing={refreshing}
+        identifiersRevision={identifiersRevision} onIdentifiersChanged={identifiersChanged}/>
       <section className="surface detail-panel attributes-panel"><h2>Atributos</h2>
         {Object.keys(resource.attributes).length ? <pre>{JSON.stringify(resource.attributes, null, 2)}</pre>
           : <p className="muted">Sem atributos adicionais.</p>}</section>

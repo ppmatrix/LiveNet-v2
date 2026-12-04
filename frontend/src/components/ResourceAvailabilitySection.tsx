@@ -3,10 +3,11 @@ import { Link,useLocation } from 'react-router';
 import { useSession } from '../auth/SessionProvider';
 import { ApiError,errorMessage } from '../api/client';
 import { useRemote } from '../api/useRemote';
-import { getChecks,getCheck,getHistory,command,addCheck,getTargetAuthorization,authorizeTarget } from '../api/monitoring';
+import { getChecks,getCheck,getHistory,command,addCheck,getTargetAuthorization,authorizeTarget,MONITORING_REFRESH_MS } from '../api/monitoring';
 import type { Check,CheckPage } from '../api/monitoring';
 import { getIdentifiers } from '../api/identifiers';
 import type { Identifier } from '../api/identifiers';
+import { ResourceIdentifiersSection } from './ResourceIdentifiersSection';
 import { ErrorNotice,Loading } from './Feedback';
 import { formatDate } from './ResourceState';
 import { AvailabilityIndicator, availabilityUnconfirmed, checkAvailability, noChecks } from './AvailabilityIndicator';
@@ -14,15 +15,42 @@ import { AvailabilityIndicator, availabilityUnconfirmed, checkAvailability, noCh
 const defaults = { identifier_id:'',port:'22',interval_seconds:'60',timeout_ms:'3000' };
 
 const cause:Record<string,string>={connected:'Ligação estabelecida',refused:'Ligação recusada',timeout:'Timeout',network_error:'Erro de rede',local_error:'Erro local',unclassified_error:'Erro não classificado'};
-const condition:Record<string,string>={ready:'Pronto',disabled:'Desabilitado',blocked_target:'Bloqueado: associação IPv4',blocked_resource:'Bloqueado: recurso; requer disable/enable',blocked_controller:'Bloqueado: controlador'};
+const condition:Record<string,string>={ready:'Pronto',disabled:'Desabilitado',
+  blocked_target:'Bloqueado: associação IPv4 indisponível',
+  blocked_resource:'Bloqueado: recurso inativo ou a aguardar reativação do check',
+  blocked_controller:'Bloqueado: controlador sem prontidão confirmada'};
+const waitingStatus = { label:'A aguardar primeira execução',tone:'neutral' as const };
 
-export function ResourceAvailabilitySection(props:{resourceId:string;archived:boolean;resourceRefreshing?:boolean}){
+function awaitingFirstResult(check:Check, service:CheckPage['service']) {
+  return check.enabled && check.operational_condition==='ready' && !check.last_result &&
+    check.freshness==='never_observed' && !service.network_paused && service.state!=='inactive';
+}
+
+function pollUntilFirstResult(data:CheckPage) {
+  return data.items.some(check => awaitingFirstResult(check,data.service));
+}
+
+function operationalMessage(check:Check, service:CheckPage['service']) {
+  if (check.operational_condition==='blocked_controller') {
+    if (service.network_paused) return 'Bloqueado: operações de rede pausadas pelo controlador.';
+    if (service.state==='inactive') return 'Bloqueado: o worker Monitoring está parado ou sem liderança.';
+  }
+  return condition[check.operational_condition];
+}
+
+export function ResourceAvailabilitySection(props:{
+  resourceId:string;archived:boolean;resourceRefreshing?:boolean;
+  identifiersRevision?:number;onIdentifiersChanged?:()=>void;
+}){
   const {session}=useSession();const roles=session.user?.roles??[];
   if(!roles.includes('monitoring_reader')||!roles.some(r=>['inventory_reader','inventory_editor'].includes(r)))return null;
   return <Availability key={props.resourceId} {...props} editor={roles.includes('monitoring_editor')&&roles.includes('inventory_editor')} operator={roles.includes('monitoring_operator')&&roles.includes('inventory_editor')} admin={roles.includes('security_admin')}/>;
 }
 
-function Availability({resourceId,archived,resourceRefreshing=false,editor,operator,admin}:{resourceId:string;archived:boolean;resourceRefreshing?:boolean;editor:boolean;operator:boolean;admin:boolean}){
+function Availability({resourceId,archived,resourceRefreshing=false,editor,operator,admin,identifiersRevision=0,onIdentifiersChanged}:{
+  resourceId:string;archived:boolean;resourceRefreshing?:boolean;editor:boolean;operator:boolean;admin:boolean;
+  identifiersRevision?:number;onIdentifiersChanged?:()=>void;
+}){
   const { hash } = useLocation();
   const section = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -30,7 +58,7 @@ function Availability({resourceId,archived,resourceRefreshing=false,editor,opera
   }, [hash, resourceId]);
   const {expire}=useSession();const [page,setPage]=useState(1);const [snapshot,setSnapshot]=useState<CheckPage|null>(null);
   const load=useCallback(async(signal:AbortSignal)=>{const data=await getChecks(resourceId,page,signal);if(!signal.aborted)setSnapshot(data);return data;},[resourceId,page]);
-  const {result,retry}=useRemote(load);
+  const {result,retry}=useRemote(load,MONITORING_REFRESH_MS,pollUntilFirstResult);
   const denied=result.status==='error'&&result.error instanceof ApiError&&[401,403,404].includes(result.error.status);
   const data=denied?null:result.status==='success'?result.data:snapshot;
   const [draft,setDraft]=useState(defaults);
@@ -53,7 +81,7 @@ function Availability({resourceId,archived,resourceRefreshing=false,editor,opera
       if(response.page*response.per_page>=response.total)return rows;
       number+=1;
     }
-  },[resourceId,formOpen]);
+  },[resourceId,formOpen,identifiersRevision]);
   const addresses=useRemote(loadAddresses);
   const identifiers=addresses.result.status==='success'?addresses.result.data:[];
   const chosen=identifiers.find(i=>i.id===draft.identifier_id)
@@ -80,6 +108,11 @@ function Availability({resourceId,archived,resourceRefreshing=false,editor,opera
   const locked=pending||uncertain||resourceRefreshing||archived||result.status!=='success';
   const canSave=!locked&&!!chosen&&validPort&&validTiming&&!!targetState&&targetState!=='outside_scope';
   const canActivate=canSave&&(targetState==='authorized'||targetState==='authorization_required')&&!data?.service.network_paused;
+
+  function identifiersChanged(){
+    addresses.retry();
+    onIdentifiersChanged?.();
+  }
 
   function closeForm(){
     setFormOpen(false);setEditing(null);setDraft(defaults);
@@ -151,8 +184,11 @@ function Availability({resourceId,archived,resourceRefreshing=false,editor,opera
     </div>}
     {data&&<>{!data.items.length?<p><AvailabilityIndicator status={result.status === 'success' ? noChecks : availabilityUnconfirmed} /></p>:data.items.map(c=><article key={c.id} aria-label={'Check '+c.ipv4+':'+c.port}>
       <h3>{c.ipv4}:{c.port} · {c.namespace}</h3>
-      <AvailabilityIndicator status={checkAvailability(c, result.status === 'success')} />
-      <p>Intervalo {c.interval_seconds} s · Timeout {c.timeout_ms} ms · {condition[c.operational_condition]}</p>
+      <div aria-live="polite">
+        <AvailabilityIndicator status={result.status==='success'&&awaitingFirstResult(c,data.service)
+          ?waitingStatus:checkAvailability(c,result.status==='success')} />
+        <p>Intervalo {c.interval_seconds} s · Timeout {c.timeout_ms} ms · {operationalMessage(c,data.service)}</p>
+      </div>
       <p>Estado confirmado: {c.confirmed_state.toUpperCase()} · Estado efetivo: {c.operational_condition==='disabled'?'Desabilitado':c.operational_condition.startsWith('blocked_')?'Bloqueado':c.freshness==='stale'?'STALE':c.freshness==='clock_uncertain'?'UNKNOWN (relógio incerto)':c.confirmed_state.toUpperCase()}</p>
       <p>Freshness: {c.freshness} · Última verificação: {formatDate(typeof c.last_result?.completed_at==='string'?c.last_result.completed_at:null)} · Última observação válida: {formatDate(c.last_observation_at)} · Última causa: {cause[String(c.last_result?.technical_code)]??'Sem observação'}</p>
       <div className="page-actions">
@@ -169,11 +205,13 @@ function Availability({resourceId,archived,resourceRefreshing=false,editor,opera
     {operator&&!editor&&!archived&&!denied&&!formOpen&&
       <button type="button" className="button button-secondary" disabled={locked}
         onClick={()=>setFormOpen(true)}>Autorizar um destino TCP</button>}
-    {formOpen&&!archived&&!denied&&<form onSubmit={e=>e.preventDefault()}>
-      <h3>{!editor?'Autorizar destino TCP':editing?'Editar check desabilitado':'Novo check TCP'}</h3>
+    {formOpen&&!archived&&!denied&&<div role="group" aria-labelledby="check-form-title">
+      <h3 id="check-form-title">{!editor?'Autorizar destino TCP':editing?'Editar check desabilitado':'Novo check TCP'}</h3>
       {addresses.result.status==='loading'&&<Loading label="A consultar os IPv4 ativos…"/>}
       {addresses.result.status==='error'&&<ErrorNotice message={errorMessage(addresses.result.error)} retry={addresses.retry}/>}
-      {addresses.result.status==='success'&&!identifiers.length&&<p>Registe uma associação IPv4 ativa e com namespace na ficha do recurso.</p>}
+      {addresses.result.status==='success'&&!identifiers.length&&
+        <ResourceIdentifiersSection resourceId={resourceId} archived={archived} resourceRefreshing={locked}
+          inline onChanged={identifiersChanged} />}
       <label htmlFor="monitor-identifier">Associação IPv4</label>
       <select id="monitor-identifier" value={chosen?.id??''} disabled={locked||!identifiers.length}
         onChange={event=>setDraft({...draft,identifier_id:event.target.value})}>
@@ -217,7 +255,7 @@ function Availability({resourceId,archived,resourceRefreshing=false,editor,opera
           onClick={()=>void mutate('add',null,true)}>Adicionar e ativar</button>}
         <button type="button" className="button button-secondary" disabled={pending} onClick={closeForm}>Cancelar</button>
       </div>
-    </form>}
+    </div>}
     {history&&!denied&&<History key={history.id} resourceId={resourceId} check={history}/>}
   </section>;
 }
