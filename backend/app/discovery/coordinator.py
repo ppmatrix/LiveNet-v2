@@ -6,6 +6,7 @@ from uuid import UUID
 
 from .journal import JournalError
 from .service import Problem
+from .policy import TargetError
 
 
 class Coordinator:
@@ -63,7 +64,11 @@ class Coordinator:
     def submit(self, target, identity, *, ports=..., network=None):
         with self.lock:
             self.require_ready()
-            self.policy.effective(ports, network=network).targets(target)
+            effective = self.policy.effective(ports, network=network)
+            addresses = effective.targets(target)
+            whole_network = any(target.strip() == str(allowed) for allowed in effective.networks)
+            if whole_network and effective.job_timeout <= effective.connection_budget_seconds(len(addresses)):
+                raise TargetError('discovery_job_timeout_too_short', 'Prazo global insuficiente para a rede inteira.')
             snapshot = self.policy.job_snapshot(ports, network=network)
             try:
                 self.prune_grants()

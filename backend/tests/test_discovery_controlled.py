@@ -1,6 +1,7 @@
 """Real C-E journal/claims plus common PostgreSQL budget; no real TCP sockets."""
 import errno
 import json
+from time import sleep
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event, Lock, get_ident
 from types import SimpleNamespace
@@ -45,7 +46,7 @@ def controlled(store,tmp_path):
     runtime=create_engine(URL.create('postgresql+psycopg',username='mon_test_runtime',host=str(store.pg.sock),database='mon_disp_storage_test'),poolclass=NullPool,hide_parameters=True,
                          connect_args={'options':'-c statement_timeout=5000 -c lock_timeout=1000'})
     repo=Repository(sessionmaker(bind=runtime,expire_on_commit=False));workers=[];sockets=[]
-    def make(p=None,factory=None,*,host_id=None):
+    def make(p=None,factory=None,*,host_id=None,select_ready=None):
         p=p or policy(network_namespace='lab')
         coord=Coordinator(repo,p,Journal(tmp_path/('journal'+str(len(workers))),'stage4'))
         st=PostgresStore(runtime.connect)
@@ -55,7 +56,7 @@ def controlled(store,tmp_path):
             assert coord.active_attempt is not None
             sock=RawSocket();sockets.append(sock);return sock
         w=ControlledWorker(repo,p,runtime.connect,coordinator=coord,controller_factory=register,
-                           socket_factory=factory or raw)
+                           socket_factory=factory or raw,select_ready=select_ready)
         workers.append(w);return w
     yield SimpleNamespace(s=store,repo=repo,make=make,sockets=sockets,identity=InventoryIdentity(store.actor),runtime=runtime)
     for w in workers:w.close()
@@ -78,6 +79,42 @@ def test_worker_journal_before_each_tcp_and_one_reservation_per_port(controlled)
     assert w.coordinator.journal.read('attempt') is None
     assert len(list(w.coordinator.journal.directory.glob('attempt-archived-*.json')))==1
     assert w.run_one() is False
+
+
+
+def test_whole_network_completes_with_controlled_timeouts(controlled):
+    f = controlled
+    target = '10.42.0.0/24'
+    p = policy(network_namespace='lab', network_ports={target: [22, 443]},
+               max_targets=254, concurrency=3, target_timeout=.1, job_timeout=120)
+    sockets = []
+
+    def make_socket(*args):
+        connection = RawSocket(result=errno.EINPROGRESS)
+        sockets.append(connection)
+        return connection
+
+    def wait_without_response(read, write, exceptional, timeout):
+        sleep(timeout)
+        return [], [], []
+
+    worker = f.make(p, make_socket, select_ready=wait_without_response)
+    worker.acquire()
+    identifier = UUID(worker.coordinator.submit(target, f.identity, network=target)['id'])
+    assert worker.run_one()
+    row = f.repo.job(identifier)
+    assert (row['status'], row['processed'], row['total']) == ('completed', 254, 254)
+    assert len(sockets) == 508 and all(sock.connects == 1 and sock.closed for sock in sockets)
+    for observation in row['observations']:
+        assert observation['outcome'] == 'no_response'
+        assert [(port['port'], port['result']) for port in observation['evidence']['ports']] == [
+            (22, 'timeout'), (443, 'timeout'),
+        ]
+    with f.s.pg.admin.connect() as connection:
+        assert sql(connection, """
+            SELECT count(*) FROM network_control.operations
+            WHERE job_id=:job AND closure_proof='socket_closed'
+        """, job=identifier).scalar_one() == 508
 
 
 def test_explicit_three_ports_use_only_three_common_reservations(controlled):

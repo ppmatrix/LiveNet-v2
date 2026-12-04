@@ -121,6 +121,19 @@ class Policy:
             raise ValueError('Policy do job inválida.')
         return selected
 
+    def connection_budget_seconds(self, targets):
+        waves = (targets + self.concurrency - 1) // self.concurrency
+        return round(waves * len(self.ports) * self.target_timeout, 9)
+
+    def whole_network_budgets(self):
+        budgets = {}
+        for network in self.networks:
+            name = str(network)
+            targets = network.num_addresses - (2 if network.prefixlen < 31 else 0)
+            effective = self.effective(network=name)
+            budgets[name] = dict(targets=targets, connection_seconds=effective.connection_budget_seconds(targets))
+        return budgets
+
     def targets(self, value):
         invalid = TargetError('discovery_invalid_range', 'Indique um CIDR IPv4 ou intervalo início-fim válido.')
         outside = TargetError('discovery_out_of_scope', 'Alvos fora das redes autorizadas ou endereços de rede/broadcast.')

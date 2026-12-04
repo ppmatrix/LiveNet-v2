@@ -40,6 +40,7 @@ def access(write=False,enabled=True):
 def configuration():
     extension,*_=access(enabled=False);policy=extension['policy']
     return jsonify(enabled=policy is not None,policy=policy.snapshot() if policy else None,
+                   whole_network=policy.whole_network_budgets() if policy else {},
                    operational=extension['coordinator'].public())
 
 

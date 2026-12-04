@@ -511,3 +511,74 @@ def test_resource_history_api_read_permission_and_disabled_detection(store):
     assert client.get(path).status_code==403
     access.resolve_identity=lambda:None
     assert client.get(path).status_code==401
+
+
+@pytest.mark.parametrize('concurrency,job_timeout,seconds,include_network', [
+    (1, 15, 1524, True),
+    (3, 300, 510, True),
+    (3, 170, 170, False),
+])
+def test_whole_network_refuses_insufficient_deadline_before_enqueue(
+    store, concurrency, job_timeout, seconds, include_network,
+):
+    repo, sessions, identity = store
+    target = '10.42.0.0/24'
+    p = policy(max_targets=254, concurrency=concurrency, ports=[22, 443],
+               target_timeout=3 if include_network else 1, job_timeout=job_timeout)
+    worker = ready_worker(repo, p)
+    access = SimpleNamespace(resolve_identity=lambda: identity, read_scope=lambda _: true(),
+                             can_create=lambda *args: True)
+    app = create_app('testing', inventory_access=access, inventory_session_factory=sessions, discovery_policy=p)
+    app.extensions['discovery'].update(coordinator=worker.coordinator, repository=repo)
+    client = app.test_client()
+    assert client.get('/api/v1/discovery/config').json['whole_network'][target] == {
+        'targets': 254, 'connection_seconds': seconds,
+    }
+    payload = {'target': target}
+    if include_network:
+        payload['network'] = target
+    refused = client.post('/api/v1/discovery/jobs', json=payload)
+    assert refused.status_code == 400
+    assert refused.json['error']['code'] == 'discovery_job_timeout_too_short'
+    assert repo.jobs() == [] and worker.coordinator.state == 'READY'
+    worker.probe.assert_not_called()
+
+
+def test_whole_network_completes_when_every_port_uses_its_timeout(store, monkeypatch):
+    repo, _, identity = store
+    target = '10.42.0.0/24'
+    p = policy(max_targets=254, concurrency=3, ports=[22, 443], target_timeout=.1, job_timeout=60)
+    connections, lock = [], RLock()
+    active = peak = 0
+
+    class TimedOutSocket:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def settimeout(self, timeout):
+            self.timeout = timeout
+
+        def connect_ex(self, endpoint):
+            nonlocal active, peak
+            with lock:
+                connections.append((endpoint, self.timeout))
+                active += 1
+                peak = max(peak, active)
+            time.sleep(self.timeout)
+            with lock:
+                active -= 1
+            return errno.ETIMEDOUT
+
+    monkeypatch.setattr('app.discovery.network.socket.socket', lambda *args: TimedOutSocket())
+    worker = ready_worker(repo, p, probe)
+    queued = worker.coordinator.submit(target, identity, network=target)
+    assert worker.run_one()
+    job = repo.job(UUID(queued['id']))
+    assert (job['status'], job['processed'], job['total']) == ('completed', 254, 254)
+    assert len(connections) == 508 and all(timeout == .1 for _, timeout in connections)
+    assert 1 < peak <= 3 and active == 0
+    assert {observation['outcome'] for observation in job['observations']} == {'no_response'}
+    assert all(len(observation['evidence']['ports']) == 2 for observation in job['observations'])

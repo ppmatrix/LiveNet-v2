@@ -61,7 +61,9 @@ describe('Descoberta manual',()=>{
       }
       return url.pathname.endsWith('/jobs')?json({items:[]}):json({...job,total:254,processed:254});
     },true,{...config,policy:{...config.policy!,networks:['10.43.0.0/24','10.42.0.0/24'],
-      network_ports:{'10.43.0.0/24':[22],'10.42.0.0/24':[443]}}});
+      network_ports:{'10.43.0.0/24':[22],'10.42.0.0/24':[443]},max_targets:254,job_timeout:60},
+      whole_network:{'10.43.0.0/24':{targets:254,connection_seconds:25.4},
+        '10.42.0.0/24':{targets:254,connection_seconds:25.4}}});
     renderApp('/discovery');
     const networks=await screen.findByLabelText('Rede IPv4 autorizada');
     expect(networks).toHaveValue('10.43.0.0/24');
@@ -69,8 +71,32 @@ describe('Descoberta manual',()=>{
     await userEvent.selectOptions(networks,'10.42.0.0/24');
     expect(screen.getByText('Portas autorizadas nesta rede: TCP 443.')).toBeVisible();
     await userEvent.click(screen.getByRole('button',{name:'Iniciar descoberta'}));
-    expect(await screen.findByRole('progressbar')).toHaveAttribute('max','254');
+    const progress=await screen.findByRole('progressbar');
+    expect(progress).toHaveAttribute('max','254');
+    expect(progress).toHaveAttribute('value','254');
   });
+  it('avisa antes de iniciar uma rede inteira que não cabe no prazo',async()=>{
+    const mock=http(()=>json({items:[]}),true,{
+      ...config, policy:{...config.policy!,max_targets:254,concurrency:3,target_timeout:3,job_timeout:300},
+      whole_network:{'10.42.0.0/24':{targets:254,connection_seconds:510}},
+    });
+    renderApp('/discovery');
+    expect(await screen.findByText(/254 alvos · até 510 s/)).toBeVisible();
+    expect(screen.getByRole('alert')).toHaveTextContent('O prazo global é insuficiente');
+    const start=screen.getByRole('button',{name:'Iniciar descoberta'});
+    expect(start).toBeDisabled();
+    await userEvent.click(start);
+    expect(mock.mock.calls.some(([, options])=>options?.method==='POST')).toBe(false);
+    await userEvent.selectOptions(screen.getByLabelText('Âmbito da execução'),'range');
+    expect(start).toBeEnabled();
+  });
+
+  it('mostra os limites guardados na execução mesmo após alteração da configuração',async()=>{
+    http(()=>json({...job,policy:{...config.policy,job_timeout:15,target_timeout:3,concurrency:1}}));
+    renderApp('/discovery/jobs/'+job.id);
+    expect(await screen.findByText(/Prazo global: 15 s · Timeout por ligação: 3 s/)).toHaveTextContent('Concorrência: 1');
+  });
+
   it.each([
     ['discovery_out_of_scope','fora da rede autorizada'],
     ['discovery_invalid_range','intervalo IPv4 válido'],

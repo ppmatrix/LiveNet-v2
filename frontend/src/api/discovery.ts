@@ -6,13 +6,16 @@ import type { Resource } from './contracts';
 
 export interface DiscoveryPolicy { networks:string[]; ports:number[]; network_ports?:Record<string,number[]>; max_targets:number; concurrency:number; target_timeout:number; job_timeout:number; max_jobs:number }
 export interface DiscoveryOperational { state:'STARTING'|'READY'|'BLOCKED'; reason:string|null }
-export interface DiscoveryConfig { enabled:boolean; policy:DiscoveryPolicy|null; operational:DiscoveryOperational }
+export interface DiscoveryConfig {
+  enabled:boolean; policy:DiscoveryPolicy|null; operational:DiscoveryOperational;
+  whole_network?:Record<string,{targets:number;connection_seconds:number}>;
+}
 export interface Observation {
   id:string; ip:string; hostname:null; outcome:'responded'|'no_response'|'error'; observed_at:string;
   evidence:{ method:string; ports:{port:number; result:string; code?:string; errno?:number}[] };
   decision:{mode:string; resource_id:string; decided_at:string}|null;
 }
-export interface DiscoveryJob { id:string; target:string; status:string; total:number; processed:number; observations?:Observation[] }
+export interface DiscoveryJob { id:string; target:string; status:string; total:number; processed:number; observations?:Observation[]; policy?:DiscoveryPolicy }
 export interface Candidate extends Observation {
   possible_matches:{id:string; display_name:string; administrative_state:string}[];
   matches_truncated:boolean; previous_observations:{id:string; job_id:string; observed_at:string; outcome:string}[];
@@ -28,6 +31,7 @@ function observation(data:unknown):Observation {
 function job(data:unknown):DiscoveryJob {
   if (!isRecord(data)||typeof data.id!=='string'||typeof data.target!=='string'||typeof data.status!=='string'
       ||!Number.isInteger(data.total)||!Number.isInteger(data.processed)) return invalidResponse();
+  if (data.policy!==undefined) parsePolicy(data.policy);
   if (data.observations!==undefined) {
     if (!Array.isArray(data.observations)) return invalidResponse();
     data.observations=data.observations.map(observation);
@@ -64,6 +68,11 @@ export async function getDiscoveryConfig(signal?:AbortSignal):Promise<DiscoveryC
   const data=await request('/discovery/config',{signal});
   if (!isRecord(data)||typeof data.enabled!=='boolean'||(data.enabled&&!isRecord(data.policy))) return invalidResponse();
   if (data.enabled) parsePolicy(data.policy);
+  if (data.whole_network !== undefined && (!isRecord(data.whole_network)
+      || !Object.values(data.whole_network).every(item => isRecord(item)
+        && Number.isSafeInteger(item.targets) && Number(item.targets) > 0
+        && typeof item.connection_seconds === 'number' && Number.isFinite(item.connection_seconds)
+        && item.connection_seconds > 0))) return invalidResponse();
   if (data.operational===undefined) data.operational={state:'BLOCKED',reason:'state_unavailable'};
   if (!isRecord(data.operational)||!['STARTING','READY','BLOCKED'].includes(String(data.operational.state))
       || !(data.operational.reason===null||typeof data.operational.reason==='string')) return invalidResponse();

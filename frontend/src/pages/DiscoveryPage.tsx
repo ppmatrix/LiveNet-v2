@@ -35,8 +35,11 @@ export function DiscoveryPage() {
   const selected=policy?.networks.includes(network)?network:policy?.networks[0]??'';
   const ports=policy?.network_ports?.[selected]??policy?.ports??[];
   const ready=result.status==='success'&&result.data.config.operational.state==='READY';
+  const budget=!range&&result.status==='success'?result.data.config.whole_network?.[selected]:undefined;
+  const targetLimit=Boolean(budget&&policy&&budget.targets>policy.max_targets);
+  const timeLimit=Boolean(budget&&policy&&budget.connection_seconds>=policy.job_timeout);
   async function start(event:React.FormEvent) {
-    event.preventDefault();if(busy.current||!ready)return;
+    event.preventDefault();if(busy.current||!ready||targetLimit||timeLimit)return;
     if(range&&!target.trim()){setError('Indique um intervalo IPv4 no formato início-fim.');return;}
     busy.current=true;setPending(true);setError(null);
     try { const job=await startJob(selected,range?target.trim():selected);navigate('/discovery/jobs/'+job.id); }
@@ -71,8 +74,15 @@ export function DiscoveryPage() {
           {range&&<><label htmlFor="discovery-target">Intervalo início-fim</label>
             <input id="discovery-target" value={target} maxLength={80} onChange={event=>setTarget(event.target.value)}
               disabled={pending||!ready} placeholder="10.0.0.10 - 10.0.0.20"/></>}
+          {budget&&<p className="context-note">
+            {budget.targets} alvos · até {budget.connection_seconds} s só para ligações TCP.
+            Reserve tempo adicional para a coordenação e o registo dos resultados.
+          </p>}
+          {targetLimit&&<ErrorNotice message="A rede inteira excede o limite de alvos por execução."/>}
+          {timeLimit&&<ErrorNotice message="O prazo global é insuficiente para a rede inteira. Ajuste os limites ou selecione um intervalo."/>}
+          {session.user?.roles.includes('security_admin')&&(targetLimit||timeLimit)&&<Link to="/admin">Ajustar limites em Administração</Link>}
           {error&&<ErrorNotice message={error}/>}
-          <div className="page-actions"><button className="button" disabled={pending||uncertain||!ready}>{pending?'A iniciar…':'Iniciar descoberta'}</button>
+          <div className="page-actions"><button className="button" disabled={pending||uncertain||!ready||targetLimit||timeLimit}>{pending?'A iniciar…':'Iniciar descoberta'}</button>
             {uncertain&&<button type="button" className="button button-secondary" onClick={()=>{retry();setError('Consulte as execuções antes de voltar a iniciar.');}}>Consultar execuções</button>}</div>
         </form>}
       </section>
@@ -113,6 +123,10 @@ function DiscoveryJobView({jobId}:{jobId:string}) {
     {!data&&!readError&&<Loading/>}
     {data&&<section className="surface detail-panel" aria-busy={refreshing}><h2>{data.target}</h2>
       <p role="status">{statuses[data.status]||data.status} · {data.processed}/{data.total} alvos processados</p>
+      {data.policy&&<p className="context-note">
+        Prazo global: {data.policy.job_timeout} s · Timeout por ligação: {data.policy.target_timeout} s ·
+        {' '}Concorrência: {data.policy.concurrency} · Portas TCP {data.policy.ports.join(', ')}
+      </p>}
       <progress value={data.processed} max={data.total} aria-label="Progresso da descoberta"/>
       <dl className="discovery-summary" aria-label="Resumo da descoberta">
         <div><dt>Processados/total</dt><dd>{data.processed}/{data.total}</dd></div>
