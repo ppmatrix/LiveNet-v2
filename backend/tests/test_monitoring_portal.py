@@ -1,4 +1,5 @@
 """Portal authorization and the shared worker against disposable PostgreSQL."""
+from concurrent.futures import ThreadPoolExecutor
 import json
 from uuid import UUID, uuid4
 
@@ -116,3 +117,73 @@ def test_portal_authorizes_exact_target_before_create_enable_and_simulated_tcp(a
             ('10.42.0.9', 22, 'socket_closed'),
             ('10.10.77.160', 443, 'socket_closed'),
         }
+
+
+def test_add_enabled_is_atomic_and_retries_reuse_the_check(api, pilot_profile, monkeypatch):
+    from app.monitoring import api as monitoring
+    from test_security_api import ORIGIN, csrf
+
+    s = api.s
+    install_monitoring_portal(s.pg.settings)
+    roles_all = ('inventory_editor','monitoring_reader','monitoring_editor','monitoring_operator')
+    scope_url = '/api/v1/admin/monitoring-scope?namespace=lab'
+
+    def add(activate, key=None, **changes):
+        return api.request('POST','/add',config(api)|dict(activate=activate)|changes,
+                           **{'Idempotency-Key':str(key or uuid4())})
+
+    assert api.client.get(scope_url,base_url=ORIGIN).status_code == 403
+    assert add(True, port=80).json['error']['code'] == 'target_outside_scope'
+    permission = api.request('GET', f'/target-authorization?identifier_id={s.identifier}&port=80')
+    assert permission.json['state'] == 'outside_scope' and permission.json['reason'] == 'port'
+    roles(api,*roles_all[:-1])
+    assert add(True).status_code == 403
+    draft = add(False).json
+    assert draft['enabled'] is False
+    roles(api,*roles_all)
+
+    original = monitoring.check_command
+    def refuse_enable(*args, **kwargs):
+        if args[5] == 'enable':
+            raise monitoring.Problem(409,'version_conflict')
+        return original(*args, **kwargs)
+
+    request_id = uuid4()
+    with monkeypatch.context() as fault:
+        fault.setattr(monitoring,'check_command',refuse_enable)
+        # Port 443 has no existing draft. Force failure after authorization and creation.
+        failed = add(True,request_id,port=443)
+        assert failed.status_code == 409 and failed.json['error']['code'] == 'version_conflict'
+    with s.pg.admin.connect() as c:
+        assert sql(c,'SELECT count(*) FROM monitoring.checks').scalar_one()==1
+        assert sql(c,"SELECT NOT (policy ? '$monitoring_targets') FROM network_control.control").scalar_one()
+        assert sql(c,"SELECT count(*) FROM audit.events WHERE action='monitoring.target.authorized'").scalar_one()==0
+
+    session_cookie = api.client.get_cookie('__Host-livenet_session',domain='lab.test')
+    assert session_cookie is not None
+
+    def concurrent_add(key):
+        client = api.app.test_client()
+        client.set_cookie(session_cookie.key,session_cookie.value,domain=session_cookie.domain,secure=True)
+        return client.post(api.base+'/add',base_url=ORIGIN,json=config(api)|dict(activate=True,port=443),
+                           headers={'Origin':ORIGIN,'X-CSRF-Token':csrf(client),'Idempotency-Key':str(key)})
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        replies = list(pool.map(concurrent_add,[request_id,uuid4()]))
+    assert sorted(response.status_code for response in replies) == [200,201]
+    first = next(response for response in replies if response.status_code==201)
+    assert first.json['enabled'] is True
+    assert {reply.json['id'] for reply in replies} == {first.json['id']}
+    again = add(True,request_id,port=443)
+    another_key = add(True,port=443)
+    assert again.status_code == another_key.status_code == 200
+    assert first.json['id'] == again.json['id'] == another_key.json['id']
+    assert add(False,port=443).json['enabled'] is True
+    assert add(True,port=443,interval_seconds=61).json['error']['code'] == 'check_already_configured'
+    enabled_draft = add(True)
+    assert enabled_draft.status_code == 200 and enabled_draft.json['id'] == draft['id']
+    assert enabled_draft.json['enabled'] is True
+    with s.pg.admin.connect() as c:
+        assert sql(c,'SELECT count(*) FROM monitoring.checks').scalar_one()==2
+        assert sql(c,'SELECT count(*) FROM network_control.operations').scalar_one()==0
+        assert sql(c,"SELECT count(*) FROM audit.events WHERE action='monitoring.target.authorized'").scalar_one()==2

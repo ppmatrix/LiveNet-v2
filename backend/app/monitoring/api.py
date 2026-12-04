@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 import ipaddress
 import json
 import re
-from uuid import UUID
+from uuid import UUID, uuid5
 
 from flask import Blueprint, current_app, request, jsonify, url_for
 from sqlalchemy import select, func, text, true
@@ -86,11 +86,14 @@ def body(action):
     try:data=json.loads(request.get_data(),object_pairs_hook=pairs,parse_constant=lambda _:(_ for _ in ()).throw(ValueError()))
     except (ValueError,UnicodeError):raise Problem(400,'invalid_request') from None
     if not isinstance(data,dict):raise Problem(400,'invalid_request')
-    allowed={'identifier_id','namespace','port','interval_seconds','timeout_ms'} if action in ('create','patch') else set()
+    allowed={'identifier_id','namespace','port','interval_seconds','timeout_ms'} if action in ('create','patch','add') else set()
+    if action=='add':
+        allowed |= {'activate'}
+        if type(data.get('activate')) is not bool:raise Problem(400,'invalid_request')
     if action=='target':
         allowed={'identifier_id','port'}
         if set(data)!=allowed:raise Problem(400,'invalid_request')
-    if set(data)-allowed or (action=='create' and not {'identifier_id','namespace','port'}<=set(data)) or (action=='patch' and not data):raise Problem(400,'invalid_request')
+    if set(data)-allowed or (action in ('create','add') and not {'identifier_id','namespace','port'}<=set(data)) or (action=='patch' and not data):raise Problem(400,'invalid_request')
     if 'identifier_id' in data:uuid(data['identifier_id'])
     if 'namespace' in data and (not isinstance(data['namespace'],str) or re.fullmatch('[a-z0-9][a-z0-9._:-]{0,254}',data['namespace']) is None):raise Problem(400,'invalid_namespace')
     for key,lo,hi in (('port',1,65535),('interval_seconds',30,2147483647),('timeout_ms',1,10000)):
@@ -161,13 +164,15 @@ def configured_target_allowed(session,cid,portal):
             raise Problem(409,'target_authorization_required')
 
 
-def target_allowed(binding, ipv4, port):
-    if not isinstance(binding,dict):
-        return False
+def address_allowed(binding, ipv4):
     address=ipaddress.IPv4Address(ipv4)
     networks=[ipaddress.IPv4Network(n,strict=True) for n in binding['networks']]
-    return port in binding['ports'] and any(
-        address in n and (n.prefixlen>=31 or address not in (n.network_address,n.broadcast_address)) for n in networks)
+    return any(address in n and (n.prefixlen>=31 or address not in (n.network_address,n.broadcast_address))
+               for n in networks)
+
+
+def target_allowed(binding, ipv4, port):
+    return isinstance(binding,dict) and port in binding['ports'] and address_allowed(binding,ipv4)
 
 
 @bp.errorhandler(Exception)
@@ -335,6 +340,101 @@ def alerts():
                    page=query['page'], per_page=query['per_page'])
 
 
+def target_identifier(session, resource, identifier):
+    i = session.scalar(select(ResourceIdentifier).where(
+        ResourceIdentifier.id==identifier, ResourceIdentifier.resource_id==resource.id,
+        ResourceIdentifier.identifier_type.in_(('ipv4','IPv4')),
+        ResourceIdentifier.valid_until.is_(None), ResourceIdentifier.valid_from<=func.statement_timestamp()))
+    if (i is None or not i.namespace or resource.administrative_state!='active'
+            or resource.archived_at is not None):
+        raise Problem(409,'invalid_target')
+    return i
+
+
+def scope_restriction(binding, address, port):
+    if not isinstance(binding,dict):
+        return 'namespace'
+    if not any(ipaddress.IPv4Address(address) in n for n in PRIVATE_NETWORKS) or not address_allowed(binding,address):
+        return 'network'
+    if port not in binding['ports']:
+        return 'port'
+    return None
+
+
+def authorize_exact_target(session, actor, rid, identifier, namespace, address, port):
+    session.execute(text("""SELECT network_control.authorize_monitoring_target(
+        :actor,:rid,:identifier,:ns,CAST(:ip AS inet),:port)"""),
+        dict(actor=actor,rid=rid,identifier=identifier,ns=namespace,ip=address,port=port))
+
+
+def check_command(session, rid, cid, actor, key, action, data, expected=None):
+    return session.scalar(text('SELECT monitoring.http_command(:rid,:cid,:actor,:key,:action,CAST(:body AS jsonb),:expected)'),
+                          dict(rid=rid,cid=cid,actor=actor,key=key,action=action,body=json.dumps(data),expected=expected))
+
+
+def lock_check_configuration(session, resource_id):
+    # Serialize portal writes for a resource, including retries with fresh keys.
+    session.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:resource,0))"),
+                    {'resource':'monitoring.configuration/'+str(resource_id)})
+
+
+@bp.post(PREFIX+'/add')
+def add_check(resource_id):
+    """The ordinary SQL commands share one COMMIT, including exact authorization."""
+    deps, identity, scope = caller(write=True)
+    data = body('add')
+    activate = data.pop('activate')
+    if activate:
+        caller(write=True, operator=True)
+        if current_app.config.get('NETWORK_ADMISSIONS_BLOCKED'):
+            raise Problem(503,'monitoring_unavailable')
+    if request.args or 'If-Match' in request.headers:
+        raise Problem(400,'invalid_request')
+    rid, identifier = uuid(resource_id), uuid(data['identifier_id'])
+    key, port = uuid(request.headers.get('Idempotency-Key')), data['port']
+    with deps.open_session() as session, session.begin():
+        parent(session,rid,scope)
+        lock_check_configuration(session,rid)
+        i = target_identifier(session,parent(session,rid,scope),identifier)
+        namespace, address = i.namespace, str(ipaddress.IPv4Address(i.normalized_value))
+        if namespace != data['namespace']:
+            raise Problem(409,'invalid_target')
+        contract = session.scalar(select(func.network_control.runtime_contract(namespace)))
+        if scope_restriction(contract['binding'],address,port):
+            raise Problem(409,'target_outside_scope')
+        c, v = Check.__table__.c, CheckVersion.__table__.c
+        matches = session.execute(select(c.id,c.row_version,c.enabled,v.identifier_id,v.interval_seconds,v.timeout_ms)
+            .where(c.resource_id==rid,v.check_id==c.id,v.revision==c.current_revision,
+                   v.namespace==namespace,func.host(v.target_ipv4)==address,v.port==port).limit(2)).all()
+        desired = (identifier,data.get('interval_seconds',60),data.get('timeout_ms',3000))
+        if len(matches)>1 or (matches and tuple(matches[0][3:])!=desired):
+            raise Problem(409,'check_already_configured')
+        existing = matches[0] if matches else None
+        if activate:
+            legacy = existing and (current_app.config.get('MONITORING_TARGETS') or {}).get(existing.id) == (namespace,address,port)
+            if not legacy:
+                if not portal_targets(session):
+                    raise Problem(503,'target_authorization_unavailable')
+                authorize_exact_target(session,identity.actor_id,rid,identifier,namespace,address,port)
+        if existing:
+            cid, version, enabled = existing[:3]
+        else:
+            saved = check_command(session,rid,None,identity.actor_id,uuid5(key,'create'),'create',data)
+            cid, version, enabled = uuid(saved['id']), saved['row_version'], saved['enabled']
+        if activate and not enabled:
+            check_command(session,rid,cid,identity.actor_id,uuid5(key,'enable'),'enable',{},version)
+        session.expire_all();parent(session,rid,scope)
+        current = view(session,cid)
+        if (current['identifier_id'],current['namespace'],current['ipv4'],current['port'],
+                current['interval_seconds'],current['timeout_ms']) != (str(identifier),namespace,address,port,*desired[1:]):
+            raise Problem(409,'check_already_configured')
+    response = jsonify(current)
+    response.status_code = 200 if existing else 201
+    response.headers['ETag'] = etag(cid,current['row_version'])
+    response.headers['Location'] = url_for('monitoring.detail',resource_id=rid,check_id=cid)
+    return response
+
+
 @bp.route(PREFIX+'/target-authorization', methods=['GET', 'POST'])
 def target_authorization(resource_id):
     writing = request.method == 'POST'
@@ -356,22 +456,15 @@ def target_authorization(resource_id):
     with deps.open_session() as session, session.begin():
         if not writing:
             readonly(session)
-        resource = parent(session,rid,scope)
-        i = session.scalar(select(ResourceIdentifier).where(
-            ResourceIdentifier.id==identifier_id, ResourceIdentifier.resource_id==rid,
-            ResourceIdentifier.identifier_type.in_(('ipv4','IPv4')),
-            ResourceIdentifier.valid_until.is_(None), ResourceIdentifier.valid_from<=func.statement_timestamp()))
-        if (i is None or not i.namespace or resource.administrative_state!='active'
-                or resource.archived_at is not None):
-            raise Problem(409,'invalid_target')
+        i = target_identifier(session,parent(session,rid,scope),identifier_id)
         address = str(ipaddress.IPv4Address(i.normalized_value))
         namespace = i.namespace
         portal = portal_targets(session)
         contract = session.scalar(select(func.network_control.runtime_contract(namespace)))
         binding = contract['binding']
-        in_scope = any(ipaddress.IPv4Address(address) in n for n in PRIVATE_NETWORKS) and target_allowed(binding,address,port)
+        restriction = scope_restriction(binding,address,port)
         state = 'unavailable'
-        if portal and not in_scope:
+        if restriction:
             state = 'outside_scope'
         elif portal and contract['paused']:
             state = 'paused'
@@ -380,16 +473,17 @@ def target_authorization(resource_id):
         if writing:
             if not portal:
                 raise Problem(503,'target_authorization_unavailable')
-            if not in_scope:
+            if restriction:
                 raise Problem(409,'target_outside_scope')
             if contract['paused']:
                 raise Problem(409,'target_authorization_paused')
-            session.execute(text("""SELECT network_control.authorize_monitoring_target(
-                :actor,:rid,:identifier,:ns,CAST(:ip AS inet),:port)"""),
-                dict(actor=identity.actor_id,rid=rid,identifier=i.id,ns=i.namespace,ip=address,port=port))
+            authorize_exact_target(session,identity.actor_id,rid,i.id,namespace,address,port)
             session.expire_all();parent(session,rid,scope)
             state = 'authorized'
-    response = jsonify(state=state, ipv4=address, namespace=namespace, port=port)
+    result = dict(state=state, ipv4=address, namespace=namespace, port=port)
+    if restriction:
+        result['reason'] = restriction
+    response = jsonify(result)
     response.headers['Cache-Control'] = 'no-store'
     return response
 
@@ -460,9 +554,9 @@ def mutate(resource_id,check_id=None):
     with deps.open_session() as session:
         with session.begin():
             parent(session,rid,scope)
+            lock_check_configuration(session,rid)
             if cid:check_parent(session,rid,cid)
-            payload=session.scalar(text('SELECT monitoring.http_command(:rid,:cid,:actor,:key,:action,CAST(:body AS jsonb),:expected)'),
-                                   dict(rid=rid,cid=cid,actor=identity.actor_id,key=key,action=action,body=json.dumps(data),expected=expected))
+            payload=check_command(session,rid,cid,identity.actor_id,key,action,data,expected)
             # Functions hold the resource lock in canonical barrier/resource order.
             session.expire_all();parent(session,rid,scope)
             portal = portal_targets(session) if action != 'disable' else False

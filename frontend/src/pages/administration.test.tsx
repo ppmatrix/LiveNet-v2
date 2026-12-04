@@ -55,6 +55,24 @@ describe('Administração', () => {
     expect(table.getByRole('cell', { name: '3000 ms' })).toBeInTheDocument();
   });
 
+  it('mostra o limite de Monitoring em leitura numa ligação direta por namespace', async () => {
+    http(['security_admin'], (url, options) => {
+      expect(options.method ?? 'GET').toBe('GET');
+      if (url.pathname.endsWith('/admin/monitoring-scope')) {
+        expect(url.searchParams.get('namespace')).toBe('lab');
+        return json({namespace:'lab',binding:{networks:['10.42.0.0/24'],ports:[22,443]},paused:false});
+      }
+      return json(operations);
+    });
+    renderApp('/admin?namespace=lab#monitoring-scope');
+    const heading=await screen.findByRole('heading',{name:'Âmbito de Monitoring'});
+    const panel=within(heading.closest('section')!);
+    expect(await panel.findByText('10.42.0.0/24')).toBeVisible();
+    expect(panel.getByText(/TCP 22, 443/)).toBeVisible();
+    expect(panel.getByText(/Este ecrã é de leitura/)).toBeVisible();
+    expect(panel.queryByRole('button',{name:/Guardar/})).not.toBeInTheDocument();
+  });
+
   it('guarda a política da rede e os limites pela API administrativa', async () => {
     http(['security_admin'], (url, options) => {
       if (url.pathname.endsWith('/admin/discovery-policy')) {

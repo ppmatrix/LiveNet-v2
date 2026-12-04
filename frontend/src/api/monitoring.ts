@@ -154,10 +154,13 @@ export async function getHistory(rid:string,id:string,kind:'results'|'transition
 const authorizationStates = ['authorized', 'authorization_required', 'outside_scope', 'paused', 'unavailable'] as const;
 type AuthorizationState = typeof authorizationStates[number];
 
-function authorization(data: unknown, port: number): AuthorizationState {
+type ScopeRestriction = 'network' | 'port' | 'namespace';
+function authorization(data: unknown, port: number): { state:AuthorizationState; reason?:ScopeRestriction } {
   if (!isRecord(data) || data.port !== port || !authorizationStates.includes(data.state as AuthorizationState))
     return invalidResponse();
-  return data.state as AuthorizationState;
+  const reason = data.reason;
+  return { state:data.state as AuthorizationState,
+    reason:reason==='network'||reason==='port'||reason==='namespace'?reason:undefined };
 }
 
 export async function getTargetAuthorization(rid: string, identifier: string, port: number, signal: AbortSignal) {
@@ -169,6 +172,13 @@ export async function authorizeTarget(rid: string, identifier: string, port: num
   return authorization(await request(root(rid) + '/target-authorization', {
     method: 'POST', body: { identifier_id: identifier, port }, csrf: await getCsrf(),
   }), port);
+}
+
+export async function addCheck(rid:string, body:unknown):Promise<Check> {
+  const idempotencyKey=crypto.randomUUID();
+  return check(await request(root(rid)+'/add',{
+    method:'POST', body, csrf:await getCsrf(), idempotencyKey,
+  }),rid);
 }
 
 export async function command(rid:string,action:'create'|'patch'|'enable'|'disable',body:unknown,check?:Check){

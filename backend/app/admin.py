@@ -84,6 +84,30 @@ def operations():
     return response
 
 
+@bp.get('/monitoring-scope')
+def monitoring_scope():
+    caller()
+    if set(request.args)-{'namespace'} or len(request.args.getlist('namespace'))>1:
+        raise SecurityError(400,'invalid_request','Pedido inválido.')
+    namespace = request.args.get('namespace')
+    if namespace is None:
+        policy = current_app.extensions['discovery']['coordinator'].policy
+        namespace = policy.network_namespace if policy else None
+    if namespace is not None and not re.fullmatch('[a-z0-9][a-z0-9._:-]{0,254}',namespace):
+        raise SecurityError(400,'invalid_namespace','Namespace inválido.')
+    try:
+        with current_app.extensions['inventory'].open_session() as session, session.begin():
+            readonly(session)
+            contract = session.scalar(select(func.network_control.runtime_contract(namespace)))
+            configured = contract['binding']
+            binding = {key: configured[key] for key in ('networks','ports')} if isinstance(configured,dict) else None
+    except SQLAlchemyError:
+        raise SecurityError(503,'monitoring_unavailable','Âmbito do controlador por confirmar.') from None
+    response = jsonify(namespace=namespace, binding=binding, paused=contract['paused'])
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
 @bp.get('/discovery-policy')
 def discovery_policy():
     caller()

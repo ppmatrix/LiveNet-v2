@@ -13,79 +13,85 @@ const check={id:'d75fc632-e507-4cfa-9ca3-0fc9d9b48c05',resource_id:resource.id,i
 const identifier={id:check.identifier_id,resource_id:resource.id,identifier_value:check.ipv4,normalized_value:check.ipv4,namespace:'lab',source_type:'manual',source_instance:user.id,state:'active',valid_from:'2026-11-18T10:00:00Z',valid_until:null};
 const editor=['inventory_editor','monitoring_reader','monitoring_editor'];
 const page=(items:unknown[]=[])=>({items,total:items.length,page:1,per_page:20});
-function http(handler:Handler,roles=editor){return mockHttp((url,options)=>{
-  if(url.pathname.endsWith('/auth/me'))return json({user:{...user,roles}});
-  if(url.pathname.endsWith('/auth/csrf'))return json({csrf_token:'monitoring-csrf'});
-  if(url.pathname.endsWith('/inventory/resources/'+resource.id))return json(resource);
-  if(url.pathname.endsWith('/identifiers'))return json({...page([identifier]),resource_row_version:1});
-  if(url.pathname.endsWith('/history'))return json({resource_id:resource.id,...page()});
-  return handler(url,options);
-});}
-async function fill(){await userEvent.click(await screen.findByRole('button',{name:'Consultar associações IPv4'}));await screen.findByRole('option',{name:'10.42.0.9 · lab'});await userEvent.selectOptions(screen.getByLabelText('Associação IPv4'),check.identifier_id);}
+function http(handler:Handler,roles=editor,identifiers=[identifier],
+  status=(url:URL)=>json({state:'authorization_required',port:Number(url.searchParams.get('port'))})){
+  return mockHttp((url,options)=>{
+    if(url.pathname.endsWith('/auth/me'))return json({user:{...user,roles}});
+    if(url.pathname.endsWith('/auth/csrf'))return json({csrf_token:'monitoring-csrf'});
+    if(url.pathname.endsWith('/inventory/resources/'+resource.id))return json(resource);
+    if(url.pathname.endsWith('/identifiers'))return json({...page(identifiers.map(i=>({...i,resource_id:url.pathname.split('/').at(-2)}))),resource_row_version:1});
+    if(url.pathname.endsWith('/history'))return json({resource_id:resource.id,...page()});
+    if(url.pathname.endsWith('/target-authorization')&&!options.method)return status(url);
+    if(url.pathname.endsWith('/target-authorization')&&options.method==='GET')return status(url);
+    return handler(url,options);
+  });
+}
+async function openForm(){
+  await userEvent.click(await screen.findByRole('button',{name:'Adicionar check TCP'}));
+  await screen.findByRole('option',{name:'10.42.0.9 · lab'});
+}
 
 describe('Disponibilidade Inventory',()=>{
   it('cria desabilitado com CSRF, chave UUID e sem probe',async()=>{
     const writes:RequestInit[]=[];
     const mock=http((_url,options)=>{
-      if(options.method==='POST'){writes.push(options);expect(options.headers).toMatchObject({'X-CSRF-Token':'monitoring-csrf','Idempotency-Key':expect.stringMatching(/^[0-9a-f-]{36}$/)});expect(JSON.parse(String(options.body))).toEqual({identifier_id:check.identifier_id,namespace:'lab',port:22,interval_seconds:60,timeout_ms:3000});return json({id:check.id,row_version:1,revision:1,enabled:false},201);}
+      if(options.method==='POST'){writes.push(options);expect(options.headers).toMatchObject({'X-CSRF-Token':'monitoring-csrf','Idempotency-Key':expect.stringMatching(/^[0-9a-f-]{36}$/)});expect(JSON.parse(String(options.body))).toEqual({identifier_id:check.identifier_id,namespace:'lab',port:22,interval_seconds:60,timeout_ms:3000,activate:false});return json(check,201);}
       return json(page(writes.length?[check]:[]));
     });
-    renderApp('/inventory/'+resource.id);await fill();await userEvent.click(screen.getByRole('button',{name:'Criar check desabilitado'}));
+    renderApp('/inventory/'+resource.id);await openForm();await waitFor(()=>expect(screen.getByRole('button',{name:'Guardar desabilitado'})).toBeEnabled());await userEvent.click(screen.getByRole('button',{name:'Guardar desabilitado'}));
     expect(await screen.findByText(/Estado confirmado: UNKNOWN/)).toBeInTheDocument();expect(writes).toHaveLength(1);
     expect(mock.mock.calls.some(c=>String(c[0]).includes('/probe'))).toBe(false);
     expect(screen.queryByRole('button',{name:/^Habilitar /})).not.toBeInTheDocument();
   });
-  it('autoriza IP e porta, cria desabilitado e só habilita com ação explícita', async () => {
+  it('pré-seleciona um IPv4 e envia uma única operação de adicionar e ativar', async () => {
     const writes: string[] = [];
-    let authorized = false;
     let current: typeof check | undefined;
     http((url, options) => {
-      if (url.pathname.endsWith('/target-authorization')) {
-        const state = { ipv4: check.ipv4, port: check.port };
-        if (options.method === 'POST') {
-          writes.push('authorize');
-          expect(options.headers).toMatchObject({ 'X-CSRF-Token': 'monitoring-csrf' });
-          expect(JSON.parse(String(options.body))).toEqual({ identifier_id: identifier.id, port: check.port });
-          authorized = true;
-        }
-        return json({ ...state, state: authorized ? 'authorized' : 'authorization_required' });
+      if (options.method === 'POST') {
+        writes.push(url.pathname);
+        expect(url.pathname).toMatch(/\/checks\/add$/);
+        expect(JSON.parse(String(options.body))).toEqual({
+          identifier_id: identifier.id, namespace:'lab', port:22, interval_seconds:60, timeout_ms:3000, activate:true,
+        });
+        current = {...check,enabled:true,row_version:2,operational_condition:'ready'};
+        return json(current,201);
       }
-      if (options.method === 'POST' && url.pathname.endsWith('/checks')) {
-        expect(authorized).toBe(true);
-        writes.push('create');
-        current = check;
-        return json(check, 201);
-      }
-      if (options.method === 'POST' && url.pathname.endsWith('/enable')) {
-        expect(current?.enabled).toBe(false);
-        writes.push('enable');
-        current = { ...check, enabled: true, row_version: 2, operational_condition: 'ready' };
-        return json(current);
-      }
-      return json(page(current ? [current] : []));
-    }, [...editor, 'monitoring_operator']);
-    renderApp('/inventory/' + resource.id);
-    await fill();
+      return json(page(current?[current]:[]));
+    }, [...editor,'monitoring_operator']);
+    renderApp('/inventory/'+resource.id);
+    expect(screen.queryByLabelText('Associação IPv4')).not.toBeInTheDocument();
+    await openForm();
+    expect(screen.getByLabelText('Associação IPv4')).toHaveValue(identifier.id);
     expect(await screen.findByText('10.42.0.9:22')).toBeVisible();
-    await userEvent.click(await screen.findByRole('button', { name: 'Autorizar 10.42.0.9:22' }));
-    expect(await screen.findByText(/Destino autorizado/)).toBeVisible();
-    expect(writes).toEqual(['authorize']);
-    await userEvent.click(screen.getByRole('button', { name: 'Criar check desabilitado' }));
-    const enable = await screen.findByRole('button', { name: 'Habilitar 10.42.0.9:22' });
-    expect(writes).toEqual(['authorize', 'create']);
-    await userEvent.click(enable);
-    await screen.findByRole('button', { name: 'Desabilitar 10.42.0.9:22' });
-    expect(writes).toEqual(['authorize', 'create', 'enable']);
+    await userEvent.click(screen.getByText('Opções avançadas'));
+    expect(screen.getByLabelText('Intervalo (s)')).toHaveValue(60);
+    expect(screen.getByLabelText('Timeout (ms)')).toHaveValue(3000);
+    const activate = screen.getByRole('button',{name:'Adicionar e ativar'});
+    await waitFor(()=>expect(activate).toBeEnabled());
+    await userEvent.click(activate);
+    await screen.findByRole('button',{name:'Desabilitar 10.42.0.9:22'});
+    expect(writes).toHaveLength(1);
   });
 
-  it.each(['authorization_required', 'outside_scope'])('explica %s sem oferecer autorização a um editor', async state => {
-    http(url => url.pathname.endsWith('/target-authorization')
-      ? json({ state, port: 22 }) : json(page()));
-    renderApp('/inventory/' + resource.id);
-    await fill();
-    expect(await screen.findByText(state === 'authorization_required' ? /Peça a um operador/ : /fora do âmbito de rede/))
-      .toBeVisible();
-    expect(screen.queryByRole('button', { name: /^Autorizar/ })).not.toBeInTheDocument();
+  it('pede a escolha entre vários IPv4 e bloqueia os dois botões fora do âmbito', async () => {
+    const other = {...identifier,id:'aa433f62-e507-4cfa-9ca3-0fc9d9b48c05',normalized_value:'10.42.1.9'};
+    http((_url,options)=>{
+      expect(options.method).not.toBe('POST');
+      return json(page());
+    }, [...editor,'monitoring_operator','security_admin'],[identifier,other],url=>
+      json(url.searchParams.get('identifier_id')===other.id
+        ? {state:'outside_scope',port:22,reason:'network'} : {state:'authorization_required',port:22}));
+    renderApp('/inventory/'+resource.id);
+    await openForm();
+    expect(screen.getByLabelText('Associação IPv4')).toHaveValue('');
+    await userEvent.selectOptions(screen.getByLabelText('Associação IPv4'),other.id);
+    expect(await screen.findByText(/Este IPv4 está fora do âmbito de Monitoring/)).toBeVisible();
+    expect(screen.getByRole('button',{name:'Guardar desabilitado'})).toBeDisabled();
+    expect(screen.getByRole('button',{name:'Adicionar e ativar'})).toBeDisabled();
+    expect(screen.getByRole('link',{name:'Âmbito de Monitoring por rede e portas'}))
+      .toHaveAttribute('href','/admin?namespace=lab#monitoring-scope');
+    await userEvent.selectOptions(screen.getByLabelText('Associação IPv4'),identifier.id);
+    await waitFor(()=>expect(screen.getByRole('button',{name:'Adicionar e ativar'})).toBeEnabled());
   });
 
   it.each(['inventory_editor','monitoring_editor','monitoring_operator'])('não assume leitura a partir de %s',async role=>{
@@ -109,7 +115,7 @@ describe('Disponibilidade Inventory',()=>{
     await screen.findByRole('option', { name: '10.42.0.9 · lab' });
     await userEvent.selectOptions(screen.getByLabelText('Associação IPv4'), identifier.id);
     expect(await screen.findByRole('button', { name: 'Autorizar 10.42.0.9:22' })).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Criar check desabilitado' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Guardar desabilitado' })).not.toBeInTheDocument();
   });
 
   it('reader não tem edição nem habilitação',async()=>{
@@ -142,10 +148,10 @@ describe('Disponibilidade Inventory',()=>{
     let writes=0;http((_url,options)=>{
       if(options.method==='POST'){writes++;if(kind==='timeout')throw new TypeError('simulated timeout');return failure(503,'monitoring_unavailable');}
       return json(page());
-    });renderApp('/inventory/'+resource.id);await fill();await userEvent.clear(screen.getByLabelText('Porta TCP'));await userEvent.type(screen.getByLabelText('Porta TCP'),'443');
-    await userEvent.click(screen.getByRole('button',{name:'Criar check desabilitado'}));
+    });renderApp('/inventory/'+resource.id);await openForm();await userEvent.clear(screen.getByLabelText('Porta TCP'));await userEvent.type(screen.getByLabelText('Porta TCP'),'443');
+    await waitFor(()=>expect(screen.getByRole('button',{name:'Guardar desabilitado'})).toBeEnabled());await userEvent.click(screen.getByRole('button',{name:'Guardar desabilitado'}));
     await userEvent.click(await screen.findByRole('button',{name:'Consultar disponibilidade atual'}));
-    await waitFor(()=>expect(screen.getByRole('button',{name:'Criar check desabilitado'})).toBeEnabled());
+    await waitFor(()=>expect(screen.getByRole('button',{name:'Guardar desabilitado'})).toBeEnabled());
     expect(screen.getByLabelText('Porta TCP')).toHaveValue(443);expect(screen.getByLabelText('Associação IPv4')).toHaveValue(check.identifier_id);expect(writes).toBe(1);
   });
   it('edição usa PATCH e versão atual sem habilitação implícita',async()=>{
@@ -163,8 +169,8 @@ describe('Disponibilidade Inventory',()=>{
   it('mudar recurso elimina o rascunho anterior',async()=>{
     http(_url=>json(page([])));const other='272b1a76-a172-4314-a4fe-eef7b706bff3';
     const view=(rid:string)=><MemoryRouter><SessionProvider><ResourceAvailabilitySection resourceId={rid} archived={false}/></SessionProvider></MemoryRouter>;
-    const rendered=render(view(resource.id));await fill();await userEvent.clear(screen.getByLabelText('Porta TCP'));await userEvent.type(screen.getByLabelText('Porta TCP'),'443');
-    rendered.rerender(view(other));await waitFor(()=>expect(screen.getByLabelText('Porta TCP')).toHaveValue(22));expect(screen.getByLabelText('Associação IPv4')).toHaveValue('');
+    const rendered=render(view(resource.id));await openForm();await userEvent.clear(screen.getByLabelText('Porta TCP'));await userEvent.type(screen.getByLabelText('Porta TCP'),'443');
+    rendered.rerender(view(other));await screen.findByRole('button',{name:'Adicionar check TCP'});expect(screen.queryByLabelText('Porta TCP')).not.toBeInTheDocument();
   });
 });
 

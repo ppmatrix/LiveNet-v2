@@ -97,3 +97,13 @@ def test_admin_authorizes_and_runs_one_subnet_with_manual_review(api, controlled
     assert request(editor, candidate).json['decision'] is None
     reviewed = request(editor, candidate+'/decision', {'mode':'associate','resource_id':str(s.rid)}, 'POST')
     assert reviewed.status_code == 200 and reviewed.json['resource']['id'] == str(s.rid)
+
+
+def test_monitoring_scope_is_read_only_and_uses_the_base_controller_binding(api):
+    url = '/api/v1/admin/monitoring-scope?namespace=lab'
+    assert api.login('isolated').get(url,base_url=ORIGIN).status_code == 403
+    response = api.client.get(url,base_url=ORIGIN)
+    assert response.status_code == 200 and response.headers['Cache-Control'] == 'no-store'
+    assert response.json == {'namespace':'lab','binding':{'networks':['10.42.0.0/24'],'ports':[22,443]},'paused':False}
+    assert api.client.put(url,base_url=ORIGIN,headers={
+        'Origin':ORIGIN,'X-CSRF-Token':csrf(api.client)},json={}).status_code == 405

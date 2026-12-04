@@ -1,7 +1,7 @@
-import { useCallback, useState } from 'react';
-import { Link } from 'react-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useSearchParams } from 'react-router';
 import { useSession } from '../auth/SessionProvider';
-import { getOperations } from '../api/administration';
+import { getMonitoringScope, getOperations } from '../api/administration';
 import { errorMessage } from '../api/client';
 import { useRemote } from '../api/useRemote';
 import { ErrorNotice, Loading } from '../components/Feedback';
@@ -13,14 +13,40 @@ const discoveryStates = { READY:'Pronto', STARTING:'A iniciar', BLOCKED:'Bloquea
 export function AdministrationPage() {
   const { session } = useSession();
   const roles = session.user?.roles ?? [];
+  const { hash } = useLocation();
   return <>
     <div className="page-heading"><h1>Administração</h1></div>
     {roles.includes('security_admin') ? <>
       <Operations canOpenResource={roles.includes('inventory_reader') || roles.includes('inventory_editor')} />
+      {hash === '#monitoring-scope' && <MonitoringScope />}
       <DiscoveryPolicyPanel />
     </>
       : <ErrorNotice message="A consulta da administração exige o papel de administrador." />}
   </>;
+}
+
+function MonitoringScope() {
+  const [params] = useSearchParams();
+  const namespace = params.get('namespace');
+  const section = useRef<HTMLElement>(null);
+  const load = useCallback((signal: AbortSignal) => getMonitoringScope(namespace, signal), [namespace]);
+  const { result, retry } = useRemote(load);
+  useEffect(() => section.current?.scrollIntoView?.(), []);
+  return <section ref={section} id="monitoring-scope" className="surface detail-panel">
+    <h2>Âmbito de Monitoring</h2>
+    <p>As redes e portas base são definidas na instalação e a saída do worker é limitada pela infraestrutura.
+      O portal mostra a política do controlador e permite autorizar cada destino na ficha do recurso.</p>
+    {result.status === 'loading' && <Loading label="A consultar redes e portas…" />}
+    {result.status === 'error' && <ErrorNotice message={errorMessage(result.error)} retry={retry} />}
+    {result.status === 'success' && <>
+      {result.data.namespace && <p>Namespace {result.data.namespace}</p>}
+      {result.data.paused && <p>Operações de rede pausadas.</p>}
+      {result.data.binding ? <ul>{result.data.binding.networks.map(network =>
+        <li key={network}><strong>{network}</strong> · TCP {result.data.binding?.ports.join(', ')}</li>)}</ul>
+        : <p>Sem âmbito confirmado pelo controlador.</p>}
+      <p>As regras de saída do worker são verificadas na instalação. Este ecrã é de leitura.</p>
+    </>}
+  </section>;
 }
 
 function Operations({canOpenResource}:{canOpenResource:boolean}) {
@@ -54,6 +80,7 @@ function Operations({canOpenResource}:{canOpenResource:boolean}) {
       </section>
       <section className="surface detail-panel monitoring-status" aria-labelledby="admin-targets">
         <h2 id="admin-targets">Destinos autorizados de Monitoring</h2>
+        <Link className="resource-link" to="/admin#monitoring-scope">Consultar âmbito por rede e portas</Link>
         {data.monitoring_targets === null ? <p>A lista de destinos autorizados não pôde ser confirmada.</p>
           : data.monitoring_targets.length === 0 ? <p>Sem destinos autorizados.</p>
           : <ul>{data.monitoring_targets.map(target => <li key={target.check_id}>

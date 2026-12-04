@@ -91,11 +91,17 @@ política de Discovery configurada no portal. Se a instalação só permite
 ecEng TCP 443, o portal não pode alargar esse limite. Dentro do âmbito
 preparado, não é necessária configuração por equipamento.
 
-Na ficha, abrir **Disponibilidade**, consultar as associações IPv4 e
-confirmar o IP e a porta TCP. Um `monitoring_operator` com
-`inventory_editor` autoriza o destino exato. Um `monitoring_editor`
-com `inventory_editor` guarda o check desabilitado. Um operador usa
-**Habilitar** no check guardado. Para consultar a secção, é necessária
-a role `monitoring_reader`. Autorizar e criar não reservam operações
-nem abrem sockets. O scheduler só executa quando o check fica
-habilitado e reúne as restantes condições e limites existentes.
+Na ficha, abrir **Disponibilidade → Adicionar check TCP** e confirmar
+a associação IPv4 e a porta. Quem tem `monitoring_editor` e
+`inventory_editor` pode guardar desabilitado. Quem também tem
+`monitoring_operator` pode escolher **Adicionar e ativar**, que grava
+a autorização exata, o check e a habilitação na mesma transação.
+Se o pedido falhar antes do COMMIT, nenhuma etapa fica gravada. Após
+uma resposta incerta, consultar a lista de checks. Repetir para o mesmo
+destino reutiliza a configuração correspondente sem criar um duplicado.
+
+O atalho **Âmbito de Monitoring por rede e portas** abre em Administração
+a política base do controlador para o namespace do IPv4 escolhido. É de
+leitura. A preparação de redes e portas e das regras de saída é por
+instalação. O scheduler só executa quando o check fica habilitado e reúne
+as restantes condições e limites existentes.

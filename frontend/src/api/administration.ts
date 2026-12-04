@@ -43,3 +43,17 @@ export async function getOperations(page:number, signal:AbortSignal):Promise<Ope
   return {checks:checks as Checks|null,environment:raw.environment,version:raw.version,https:raw.https,
     discovery:raw.discovery as Operations['discovery'],monitoring,monitoring_targets:targets};
 }
+
+export async function getMonitoringScope(namespace: string | null, signal: AbortSignal) {
+  const query = namespace ? new URLSearchParams({ namespace }) : undefined;
+  const data = await request('/admin/monitoring-scope', { query, signal });
+  if (!isRecord(data) || !(data.namespace === null || typeof data.namespace === 'string') ||
+      typeof data.paused !== 'boolean') return invalidResponse();
+  const binding = data.binding;
+  if (binding === null) return { namespace: data.namespace, binding, paused: data.paused };
+  if (!isRecord(binding) || !Array.isArray(binding.networks) || !binding.networks.every(n => typeof n === 'string') ||
+      !Array.isArray(binding.ports) || !binding.ports.every(p => Number.isInteger(p) && p >= 1 && p <= 65535))
+    return invalidResponse();
+  return { namespace: data.namespace, binding: { networks: binding.networks as string[], ports: binding.ports as number[] },
+    paused: data.paused };
+}
