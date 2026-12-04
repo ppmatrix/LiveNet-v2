@@ -84,6 +84,20 @@ export function serviceStatus(s:unknown):MonitoringService {
   return s as unknown as MonitoringService;
 }
 
+export type ResourceAvailability = 'up' | 'down' | 'unknown';
+
+export async function getResourceAvailability(signal: AbortSignal): Promise<Map<string, ResourceAvailability>> {
+  const raw = await request('/monitoring/resource-availability', { signal });
+  if (!isRecord(raw) || !Array.isArray(raw.items)) return invalidResponse();
+  const states = new Map<string, ResourceAvailability>();
+  for (const item of raw.items) {
+    if (!isRecord(item) || typeof item.resource_id !== 'string' || states.has(item.resource_id)
+        || (item.state !== 'up' && item.state !== 'down' && item.state !== 'unknown')) return invalidResponse();
+    states.set(item.resource_id, item.state);
+  }
+  return states;
+}
+
 export async function getOverview(n:number, signal:AbortSignal):Promise<Overview> {
   const raw=await request('/monitoring/overview',{signal,query:new URLSearchParams({page:String(n),per_page:'20'})});
   if(!isRecord(raw)||!isRecord(raw.summary)||!Array.isArray(raw.events)) return invalidResponse();

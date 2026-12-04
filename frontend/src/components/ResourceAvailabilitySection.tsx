@@ -9,6 +9,7 @@ import { getIdentifiers } from '../api/identifiers';
 import type { Identifier } from '../api/identifiers';
 import { ErrorNotice,Loading } from './Feedback';
 import { formatDate } from './ResourceState';
+import { AvailabilityIndicator, availabilityUnconfirmed, checkAvailability, noChecks } from './AvailabilityIndicator';
 
 const cause:Record<string,string>={connected:'Ligação estabelecida',refused:'Ligação recusada',timeout:'Timeout',network_error:'Erro de rede',local_error:'Erro local',unclassified_error:'Erro não classificado'};
 const condition:Record<string,string>={ready:'Pronto',disabled:'Desabilitado',blocked_target:'Bloqueado: associação IPv4',blocked_resource:'Bloqueado: recurso; requer disable/enable',blocked_controller:'Bloqueado: controlador'};
@@ -66,8 +67,10 @@ function Availability({resourceId,archived,resourceRefreshing=false,editor,opera
       {result.status!=='success'&&<p>Última leitura disponível; o estado atual do serviço não foi confirmado.</p>}
       <button type="button" className="button button-secondary" disabled={pending||result.status==='loading'} onClick={retry}>Atualizar disponibilidade</button>
     </div>}
-    {data&&<>{!data.items.length?<p>Sem checks configurados.</p>:data.items.map(c=><article key={c.id} aria-label={'Check '+c.ipv4+':'+c.port}>
-      <h3>{c.ipv4}:{c.port} · {c.namespace}</h3><p>Intervalo {c.interval_seconds} s · Timeout {c.timeout_ms} ms · {condition[c.operational_condition]}</p>
+    {data&&<>{!data.items.length?<p><AvailabilityIndicator status={result.status === 'success' ? noChecks : availabilityUnconfirmed} /></p>:data.items.map(c=><article key={c.id} aria-label={'Check '+c.ipv4+':'+c.port}>
+      <h3>{c.ipv4}:{c.port} · {c.namespace}</h3>
+      <AvailabilityIndicator status={checkAvailability(c, result.status === 'success')} />
+      <p>Intervalo {c.interval_seconds} s · Timeout {c.timeout_ms} ms · {condition[c.operational_condition]}</p>
       <p>Estado confirmado: {c.confirmed_state.toUpperCase()} · Estado efetivo: {c.operational_condition==='disabled'?'Desabilitado':c.operational_condition.startsWith('blocked_')?'Bloqueado':c.freshness==='stale'?'STALE':c.freshness==='clock_uncertain'?'UNKNOWN (relógio incerto)':c.confirmed_state.toUpperCase()}</p>
       <p>Freshness: {c.freshness} · Última verificação: {formatDate(typeof c.last_result?.completed_at==='string'?c.last_result.completed_at:null)} · Última observação válida: {formatDate(c.last_observation_at)} · Última causa: {cause[String(c.last_result?.technical_code)]??'Sem observação'}</p>
       <div className="page-actions">

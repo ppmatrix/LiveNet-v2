@@ -225,3 +225,61 @@ def test_operator_details_survive_reads_and_do_not_change_eceng_check(api):
             id=s.actor)
     assert get()['id'] == str(s.rid)
     assert patch(4, notes='Sem permissão').status_code == 403
+
+
+def test_resource_availability_aggregates_current_checks_and_respects_scope(api, monkeypatch):
+    s = api.s
+    client = api.login('isolated')
+    path = '/api/v1/monitoring/resource-availability'
+
+    def read(using=client):
+        return using.get(path, base_url=ORIGIN)
+
+    def state(expected):
+        response = read()
+        assert response.status_code == 200 and response.headers['Cache-Control'] == 'no-store'
+        assert response.json == {'items': [{'resource_id': str(s.rid), 'state': expected}]}
+
+    def observe(check, code, count):
+        for _ in range(count):
+            admitted, run, operation = claim(s, worker, check)
+            assert admitted['status'] == 'admitted'
+            s.call('network_control.start_operation', o=operation, i=worker.id, _role=WORKER)
+            assert s.call('monitoring.complete_run', r=run, o=operation, i=worker.id,
+                          result=uuid4(), code=code, t=datetime.now(timezone.utc),
+                          duration=1, _role=WORKER) == 'applied'
+
+    assert read(api.app.test_client()).status_code == 401
+    assert read(api.client).status_code == 403
+    assert read().json == {'items': []}
+    with s.pg.admin.begin() as connection:
+        for role in ('monitoring_editor', 'monitoring_operator'):
+            sql(connection, """INSERT INTO security.global_role_grants VALUES
+                (:id,:u,:role,'global',NULL,clock_timestamp())""", id=uuid4(), u=s.actor, role=role)
+        sql(connection, """UPDATE inventory.resources SET attributes=jsonb_build_object('manual_power','off')
+            WHERE id=:r""", r=s.rid)
+    primary = create(s, port=443)['id']
+    secondary = create(s, port=22)['id']
+    enable(s, primary)
+    enable(s, secondary)
+    worker = leader(s)
+    state('unknown')
+    observe(primary, 'connected', 2)
+    state('up')
+    observe(secondary, 'refused', 3)
+    state('down')
+    with s.pg.admin.begin() as connection:
+        sql(connection, """UPDATE monitoring.states
+            SET last_eligible_completed_at=statement_timestamp()-interval '1 hour' WHERE check_id=:id""",
+            id=secondary)
+    state('up')
+    with s.pg.admin.begin() as connection:
+        sql(connection, """UPDATE monitoring.states
+            SET last_eligible_completed_at=statement_timestamp()-interval '1 hour' WHERE check_id=:id""",
+            id=primary)
+        sql(connection, """UPDATE inventory.resources SET attributes=jsonb_build_object('manual_power','on')
+            WHERE id=:r""", r=s.rid)
+    state('unknown')
+    access = api.app.extensions['inventory'].access
+    monkeypatch.setattr(access, 'read_scope', lambda _: Resource.id != s.rid)
+    assert read().json == {'items': []}

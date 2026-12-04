@@ -232,9 +232,22 @@ pre { margin: 0; padding: 18px; background: #f4f7f3; overflow-x: auto; white-spa
 .inventory-map-availability li { padding: 12px; border: 1px solid #dee6e2; border-radius: 6px; }
 .inventory-map-check, .inventory-map-pages { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
 .inventory-map-pages { margin-top: 12px; }
-.inventory-map-status { background: #edf0ef; color: #3a5359; padding: 1px 8px; border-radius: 5px; font-size: .85rem; }
-.inventory-map-status[data-tone="up"] { background: #e2efe6; color: #17604f; }
-.inventory-map-status[data-tone="down"] { background: #f7e7e1; color: #832e1c; }
+.availability-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: .45rem;
+  color: #3a5359;
+  font-size: .85rem;
+}
+.availability-dot {
+  width: .68rem;
+  height: .68rem;
+  border-radius: 50%;
+  background: #647278;
+  flex: none;
+}
+.availability-indicator[data-tone="up"] .availability-dot { background: #147247; }
+.availability-indicator[data-tone="down"] .availability-dot { background: #b32e34; }
 .inventory-map-availability dl { margin: 10px 0 0; }
 @media (max-width: 800px) {
   .inventory-map-layout { grid-template-columns: minmax(0, 1fr); }

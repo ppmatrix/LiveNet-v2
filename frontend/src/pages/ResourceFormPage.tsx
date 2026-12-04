@@ -2,8 +2,8 @@ import { useCallback, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { ApiError, errorMessage } from '../api/client';
-import { administrativeStates, manualPowerLabels, resourceTypes, SSH_ALIAS } from '../api/contracts';
-import type { ManualPower, Resource } from '../api/contracts';
+import { administrativeStates, resourceTypes, SSH_ALIAS } from '../api/contracts';
+import type { Resource } from '../api/contracts';
 import type { ResourceInput } from '../api/inventory';
 import { createResource, getResource, updateResource } from '../api/inventory';
 import { useRemote } from '../api/useRemote';
@@ -17,7 +17,6 @@ export function ResourceForm({ resource, candidateSave, onPendingChange }: { res
   const [type, setType] = useState(resource?.resource_type || (candidateSave ? '' : 'virtual_machine'));
   const [description, setDescription] = useState(resource?.description || '');
   const [notes, setNotes] = useState(resource?.notes ?? '');
-  const [manualPower, setManualPower] = useState<ManualPower | ''>(resource?.manual_power ?? '');
   const [sshAlias, setSshAlias] = useState(resource?.ssh_alias ?? '');
   const [aliasError, setAliasError] = useState(false);
   const [state, setState] = useState(resource?.administrative_state || 'active');
@@ -44,7 +43,7 @@ export function ResourceForm({ resource, candidateSave, onPendingChange }: { res
     try {
       const data = { display_name: name.trim(), resource_type: type,
         description: description || null, administrative_state: state,
-        ...(!candidateSave && { notes: notes || null, manual_power: manualPower || null, ssh_alias: sshAlias || null }) };
+        ...(!candidateSave && { notes: notes || null, ssh_alias: sshAlias || null }) };
       const saved = candidateSave ? await candidateSave(data) : resource ? await updateResource(resource.id, data, resource.row_version) : await createResource(data);
       navigate('/inventory/' + encodeURIComponent(saved.id));
     } catch (failure) {
@@ -85,13 +84,6 @@ export function ResourceForm({ resource, candidateSave, onPendingChange }: { res
           {!candidateSave && <>
             <div><label htmlFor="resource-notes">Notas</label>
               <textarea id="resource-notes" value={notes} onChange={event => setNotes(event.target.value)} rows={4} maxLength={10000} /></div>
-            <div><label htmlFor="resource-manual-power">Sinalizador manual</label>
-              <select id="resource-manual-power" value={manualPower} aria-describedby="resource-manual-power-help"
-                onChange={event => setManualPower(event.target.value as ManualPower | '')}>
-                <option value="">Não definido</option>
-                {Object.entries(manualPowerLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-              </select>
-              <p className="context-note" id="resource-manual-power-help">Indicação do operador, independente da disponibilidade observada.</p></div>
             <div><label htmlFor="resource-ssh-alias">Alias SSH</label>
               <input id="resource-ssh-alias" value={sshAlias} onChange={event => setSshAlias(event.target.value)}
                 maxLength={253} spellCheck={false} aria-invalid={aliasError} aria-describedby="resource-ssh-alias-help" />

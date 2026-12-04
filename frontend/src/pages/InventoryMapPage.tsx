@@ -1,10 +1,10 @@
+import { AvailabilityIndicator, availabilityUnconfirmed, checkAvailability, noChecks, resourceAvailability } from '../components/AvailabilityIndicator';
 import { ResourceKind } from '../components/ResourceKind';
 import { useCallback, useId, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { ApiError, errorMessage } from '../api/client';
-import { manualPowerLabels } from '../api/contracts';
 import { getInventoryMap, getResource, type InventoryMapData, type MapEdge, type MapRelation, type MapResource } from '../api/inventory';
-import { getChecks, type Check } from '../api/monitoring';
+import { getChecks, getResourceAvailability, type ResourceAvailability } from '../api/monitoring';
 import { useRemote } from '../api/useRemote';
 import { useSession } from '../auth/SessionProvider';
 import { ErrorNotice, Loading } from '../components/Feedback';
@@ -99,12 +99,13 @@ function pathTo(tree: MapTree, id: string): string[] {
   return [];
 }
 
-function TreeBranch({ tree, open, onToggle, selectedId, onSelect }: {
+function TreeBranch({ tree, open, onToggle, selectedId, onSelect, availability }: {
   tree: MapTree;
   open: (key: string) => boolean;
   onToggle: (key: string) => void;
   selectedId: string;
   onSelect: (id: string) => void;
+  availability: ReadonlyMap<string, ResourceAvailability> | null;
 }) {
   const groupId = useId();
   const expanded = open(tree.key);
@@ -123,19 +124,27 @@ function TreeBranch({ tree, open, onToggle, selectedId, onSelect }: {
         <span className="inventory-tree-meta" id={groupId + '-meta'}>
           {relation && <span className="inventory-tree-relation" data-relation={relation}>{relationLabels[relation]}</span>}
           {' '}<ResourceKind value={resource.resource_type} />
+          {' '}<AvailabilityIndicator status={availability ? resourceAvailability(availability.get(resource.id))
+            : availabilityUnconfirmed} />
         </span>
       </button>
     </div>
     {children.length > 0 && <ul id={groupId} className="inventory-tree-children"
       aria-label={`Relações de ${resource.display_name}`} hidden={!expanded}>
       {expanded && children.map(child => <TreeBranch key={child.key} tree={child}
-        open={open} onToggle={onToggle} selectedId={selectedId} onSelect={onSelect} />)}
+        open={open} onToggle={onToggle} selectedId={selectedId} onSelect={onSelect} availability={availability} />)}
     </ul>}
   </li>;
 }
 
 function InventoryTreeMap({ focused }: { focused?: MapResource }) {
   const { result, retry } = useRemote(getInventoryMap);
+  const { session } = useSession();
+  const canMonitor = session.user?.roles.includes('monitoring_reader') ?? false;
+  const loadAvailability = useCallback((signal: AbortSignal) =>
+    canMonitor ? getResourceAvailability(signal) : Promise.resolve(null), [canMonitor]);
+  const { result: monitoring } = useRemote(loadAvailability, canMonitor ? 15000 : undefined);
+  const availability = canMonitor && monitoring.status === 'success' ? monitoring.data : null;
   const [selectedId, select] = useState(focused?.id);
   const [overrides, setOverrides] = useState<Record<string, boolean>>({});
   const initialOpen = new Set<string>();
@@ -179,7 +188,7 @@ function InventoryTreeMap({ focused }: { focused?: MapResource }) {
   function renderBranch(tree: MapTree) {
     return <TreeBranch key={tree.key} tree={tree} open={open}
       onToggle={key => setOverrides(current => ({ ...current, [key]: !open(key) }))}
-      selectedId={selected?.id ?? ''} onSelect={select} />;
+      selectedId={selected?.id ?? ''} onSelect={select} availability={availability} />;
   }
 
   return <div className="inventory-map-layout">
@@ -205,23 +214,11 @@ function MapDetail({ selected }: { selected: MapResource }) {
   return <section className="surface detail-panel inventory-map-detail" aria-labelledby="map-selected">
     <h2 id="map-selected" aria-live="polite">{selected.display_name}</h2>
     <p><ResourceKind value={selected.resource_type} /></p>
-    <p>Sinalizador manual: <strong>{selected.manual_power ? manualPowerLabels[selected.manual_power] : 'Não definido'}</strong></p>
     <Link className="resource-link" to={resourceUrl(selected)}>Abrir ficha de {selected.display_name}</Link>
     {selected.resource_type === 'virtual_machine' &&
       <ResourceProxmoxSection key={'proxmox-' + selected.id} resourceId={selected.id} compact />}
     {session.user?.roles.includes('monitoring_reader') && <MapAvailability key={'checks-' + selected.id} resource={selected} />}
   </section>;
-}
-
-function availability(check: Check) {
-  if (check.effective_state === 'disabled') return ['Desabilitado', 'neutral'];
-  if (check.effective_state === 'blocked') return ['Bloqueado', 'neutral'];
-  if (check.freshness === 'stale') return ['Desatualizado', 'neutral'];
-  if (check.freshness === 'clock_uncertain') return ['Hora por confirmar', 'neutral'];
-  if (!check.last_result) return ['Sem resultados', 'neutral'];
-  if (check.effective_state === 'up' && check.freshness === 'fresh') return ['Disponível', 'up'];
-  if (check.effective_state === 'down' && check.freshness === 'fresh') return ['Indisponível', 'down'];
-  return ['Por confirmar', 'neutral'];
 }
 
 const freshnessLabels = {
@@ -234,7 +231,7 @@ const freshnessLabels = {
 function MapAvailability({ resource }: { resource: MapResource }) {
   const [page, setPage] = useState(1);
   const load = useCallback((signal: AbortSignal) => getChecks(resource.id, page, signal), [resource.id, page]);
-  const { result, retry } = useRemote(load);
+  const { result, retry } = useRemote(load, 15000);
   if (result.status === 'error' && result.error instanceof ApiError && result.error.status === 403) return null;
   const data = result.status === 'success' ? result.data : null;
   return <div className="inventory-map-availability">
@@ -243,19 +240,19 @@ function MapAvailability({ resource }: { resource: MapResource }) {
     {result.status === 'error' && <ErrorNotice message={errorMessage(result.error)} retry={retry} />}
     {data && (data.items.length ? <ul>
       {data.items.map(check => {
-        const [label, tone] = availability(check);
+        const status = checkAvailability(check);
         const completedAt = check.last_result?.completed_at;
         return <li key={check.id}>
           <div className="inventory-map-check"><strong>TCP {check.ipv4}:{check.port}</strong>
-            <span className="inventory-map-status" data-tone={tone}>{label}</span></div>
-          <dl>{tone === 'neutral' && check.confirmed_state !== 'unknown' &&
+            <AvailabilityIndicator status={status} /></div>
+          <dl>{status.tone === 'neutral' && check.confirmed_state !== 'unknown' &&
             <div><dt>Estado confirmado</dt><dd>{check.confirmed_state === 'up' ? 'Disponível' : 'Indisponível'}</dd></div>}
             <div><dt>Frescura</dt><dd>{freshnessLabels[check.freshness]}</dd></div>
             <div><dt>Último resultado</dt><dd>{typeof completedAt === 'string'
               ? <time dateTime={completedAt}>{formatDate(completedAt)}</time> : 'Sem resultados'}</dd></div></dl>
         </li>;
       })}
-    </ul> : <p className="muted">Sem checks configurados.</p>)}
+    </ul> : <p><AvailabilityIndicator status={noChecks} /></p>)}
     {data && data.total > data.per_page && <div className="inventory-map-pages">
       <button className="button button-secondary button-small" disabled={page === 1} onClick={() => setPage(page - 1)}>Anterior</button>
       <button className="button button-secondary button-small" disabled={page * data.per_page >= data.total}

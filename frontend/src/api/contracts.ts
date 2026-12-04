@@ -12,8 +12,6 @@ export interface ResourceDetails {
   ssh_alias?: string | null;
 }
 
-export const manualPowerLabels = { on: 'On', off: 'Off' };
-
 export const SSH_ALIAS = /^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$/;
 
 export interface Resource extends ResourceDetails {

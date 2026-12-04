@@ -59,6 +59,20 @@ describe('Disponibilidade Inventory',()=>{
     http(()=>json(page([{...check,confirmed_state:state,freshness,operational_condition:operational,enabled:operational!=='disabled'}])),['inventory_reader','monitoring_reader']);
     renderApp('/inventory/'+resource.id);expect(await screen.findByText(new RegExp('Estado efetivo: '+effective))).toBeInTheDocument();
   });
+  it.each([['up', 'Disponível'], ['down', 'Indisponível']])('mostra o círculo %s na ficha', async (state, label) => {
+    http(() => json(page([{ ...check, enabled: true, operational_condition: 'ready',
+      effective_state: state, confirmed_state: state, freshness: 'fresh',
+      last_result: { completed_at: '2026-12-03T17:42:00Z' } }])), ['inventory_reader', 'monitoring_reader']);
+    renderApp('/inventory/' + resource.id);
+    expect(await screen.findByText(label)).toHaveAttribute('data-tone', state);
+  });
+
+  it('mostra o círculo cinzento na ficha sem checks', async () => {
+    http(() => json(page()), ['inventory_reader', 'monitoring_reader']);
+    renderApp('/inventory/' + resource.id);
+    expect(await screen.findByText('Sem checks configurados.')).toHaveAttribute('data-tone', 'neutral');
+  });
+
   it.each(['timeout','503'])('preserva rascunho após %s e consulta sem repetir POST',async kind=>{
     let writes=0;http((_url,options)=>{
       if(options.method==='POST'){writes++;if(kind==='timeout')throw new TypeError('simulated timeout');return failure(503,'monitoring_unavailable');}

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { emptyDiscoveryHistory, failure, json, mockHttp, page, resource, user } from '../test/http';
 import type { InventoryMapData } from '../api/inventory';
-import type { Check } from '../api/monitoring';
+import type { Check, ResourceAvailability } from '../api/monitoring';
 import { renderApp } from '../test/renderApp';
 
 const eceng = { ...resource, display_name: 'ecEng', resource_type: 'container', manual_power: 'off' as const };
@@ -52,7 +52,10 @@ const laboratory: InventoryMapData = {
 };
 
 function setup({ canMonitor = true, readCheck = check, hostsError = false, overview = completeMap,
-  failMetrics = false } = {}) {
+  failMetrics = false, nodeStates = [] }: {
+  canMonitor?: boolean; readCheck?: Check; hostsError?: boolean; overview?: InventoryMapData;
+  failMetrics?: boolean; nodeStates?: { resource_id: string; state: ResourceAvailability }[];
+} = {}) {
   return mockHttp((url, options) => {
     expect(options.method ?? 'GET').toBe('GET');
     if (url.pathname.endsWith('/auth/me')) return json({ user: { ...user,
@@ -69,6 +72,10 @@ function setup({ canMonitor = true, readCheck = check, hostsError = false, overv
     if (url.pathname === inventory + '/' + cloudflare.id + '/proxmox') return json({ state: 'not_configured' });
     if (url.pathname === inventory + '/' + vm.id + '/proxmox') return json(failMetrics
       ? { state: 'unavailable' } : metrics);
+    if (url.pathname.endsWith('/monitoring/resource-availability')) {
+      expect(canMonitor).toBe(true);
+      return json({ items: nodeStates });
+    }
     if (url.pathname.endsWith('/monitoring/checks')) {
       expect(canMonitor).toBe(true);
       const items = url.pathname.includes(eceng.id) ? [readCheck] : [];
@@ -86,8 +93,7 @@ describe('Mapa do Inventário', () => {
     renderApp(focusedEceng);
     expect(await screen.findByText('Sem relações no mapa.')).toBeVisible();
     expect(await screen.findByText('TCP 192.0.2.1:443')).toBeVisible();
-    expect(screen.getByText('Disponível')).toBeVisible();
-    expect(screen.getByText('Off')).toBeVisible();
+    expect(screen.getByText('Disponível')).toHaveAttribute('data-tone', 'up');
     expect(screen.getByText('Atual')).toBeVisible();
     expect(document.querySelector('time')).toHaveAttribute('datetime', check.last_result?.completed_at);
   });
@@ -125,8 +131,40 @@ describe('Mapa do Inventário', () => {
     setup({ readCheck: { ...check, effective_state: 'stale', freshness: 'stale' } });
     renderApp(focusedEceng);
     expect((await screen.findAllByText('Desatualizado')).length).toBe(2);
-    expect(document.querySelector('.inventory-map-status')).toHaveTextContent('Desatualizado');
+    expect(screen.getByText('Desatualizado', { selector: '.availability-indicator' })).toHaveAttribute('data-tone', 'neutral');
     expect(screen.getByText('Estado confirmado')).toBeVisible();
+  });
+
+  it('mostra o círculo vermelho perante indisponibilidade confirmada e recente', async () => {
+    setup({ readCheck: { ...check, effective_state: 'down', confirmed_state: 'down' } });
+    renderApp(focusedEceng);
+    expect(await screen.findByText('Indisponível')).toHaveAttribute('data-tone', 'down');
+  });
+
+  it('mostra o círculo cinzento num recurso sem checks', async () => {
+    setup();
+    renderApp('/inventory/map?resource=' + pve.id);
+    const panel = await screen.findByRole('region', { name: 'pve02' });
+    expect(await within(panel).findByText('Sem checks configurados.')).toHaveAttribute('data-tone', 'neutral');
+  });
+
+  it.each([
+    ['up', 'Disponível', 'up'],
+    ['down', 'Indisponível', 'down'],
+    ['unknown', 'Por confirmar', 'neutral'],
+    [undefined, 'Sem checks configurados.', 'neutral'],
+  ] as const)('mostra o estado %s no nó não selecionado com uma única consulta em lote', async (state, label, tone) => {
+    const http = setup({ nodeStates: state ? [{ resource_id: eceng.id, state }] : [] });
+    renderApp('/inventory/map');
+    const graph = await screen.findByRole('region', { name: 'Relações do Inventário' });
+    await userEvent.click(await within(graph).findByRole('button', { name: 'Expandir eceng-final' }));
+    const node = await within(graph).findByRole('button', { name: 'ecEng' });
+    expect(node).toHaveAttribute('aria-pressed', 'false');
+    expect(node).toHaveAccessibleDescription(expect.stringContaining(label));
+    expect(within(node).getByText(label)).toHaveAttribute('data-tone', tone);
+    const urls = http.mock.calls.map(([url]) => String(url));
+    expect(urls.filter(url => url.includes('/monitoring/resource-availability'))).toHaveLength(1);
+    expect(urls.some(url => url.includes(eceng.id + '/monitoring/checks'))).toBe(false);
   });
 
   it('mostra a ausência de resultados', async () => {

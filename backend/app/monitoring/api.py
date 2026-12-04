@@ -178,6 +178,32 @@ def errors(error):
     return jsonify(error=dict(code=code,message='Não foi possível concluir a operação de disponibilidade.')),status
 
 
+@bp.get('/api/v1/monitoring/resource-availability')
+def resource_availability():
+    deps, _, scope = caller()
+    if request.args:
+        raise Problem(400, 'invalid_request')
+    checks = Check.__table__
+    query = select(checks.c.resource_id, func.monitoring.check_view(checks.c.id)).select_from(
+        checks.join(Resource, Resource.id == checks.c.resource_id),
+    ).where(scope)
+    states = {}
+    with deps.open_session() as session, session.begin():
+        readonly(session)
+        for resource_id, value in session.execute(query):
+            state = states.setdefault(resource_id, 'unknown')
+            if state == 'down' or value is None:
+                continue
+            effective = with_effective_state(value)['effective_state']
+            if value['freshness'] == 'fresh' and value['last_result'] is not None and effective in ('up', 'down'):
+                # Any fresh failure wins. Without one, a fresh success confirms availability.
+                states[resource_id] = effective
+    response = jsonify(items=[{'resource_id': str(resource_id), 'state': state}
+                              for resource_id, state in states.items()])
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
 @bp.get('/api/v1/monitoring/overview')
 def overview():
     deps, _, scope = caller()
