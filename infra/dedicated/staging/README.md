@@ -780,3 +780,43 @@ pelo menos **254 alvos por execução**. Depois, em **Descoberta**, selecionar
 a rede e **Rede inteira** ou **Intervalo IPv4**. O progresso e os candidatos
 são apresentados numa só execução. Para uma rede inteira, ajustar também o
 timeout por ligação e a duração máxima para o número de portas em uso.
+
+## 9. Âmbito de Monitoring por rede e portas
+
+Publicar primeiro a revisão que reconhece o novo âmbito. A publicação
+mantém o piloto em execução com a fronteira existente. Para a alteração
+aprovada em STAGING, executar na sessão administrativa da VM:
+
+```bash
+sudo bash -eu <<'SH'
+exec 9>/run/lock/livenet-staging-deploy.lock
+flock -xn 9
+base=/etc/livenet-staging
+root=/opt/livenet-staging
+systemctl stop livenet-staging-monitoring.service
+cd "$root"
+env PYTHONPATH="$root/backend" "$root/.venv/bin/python" -B -m installation.staging \
+  --config "$base/private/installation.json" --network-config "$base/network.json" \
+  --discovery-config "$base/discovery.json" --targets-file "$base/targets.json" \
+  --allow 10.10.77.0/24=22 --allow 10.10.77.160/32=443 install-monitoring-scope
+systemctl start livenet-staging-monitoring.service
+systemctl is-active livenet-staging-web.service livenet-staging-monitoring.service
+nft -s list table inet livenet_monitoring_staging_egress
+SH
+```
+
+O instalador exige o worker parado, ausência de trabalhos ativos e
+reservas pendentes ou incertas, o perfil de Descoberta já confirmado
+e a fronteira conhecida. Valida a transação nftables antes de guardar
+os pares de Monitoring no PostgreSQL. Substitui atomicamente apenas a
+tabela de saída dedicada e confirma-a no kernel. Preserva o check
+legado, a porta local de PostgreSQL, as autorizações por check e toda
+a política de Descoberta. Não executar o antigo `enable-network`
+para esta alteração, pois esse comando inicializa toda a política.
+
+Se houver falha, manter o worker parado. Quando a tabela observada e
+o estado SQL corresponderem ao estado inicial ou ao candidato
+aprovado, repetir o mesmo comando permite concluir uma instalação
+interrompida. Uma divergência exige revisão antes de arrancar o
+worker. Confirmar novo resultado do ecEng e fecho do socket. O
+primeiro check SSH é habilitado mais tarde no portal pelo utilizador.

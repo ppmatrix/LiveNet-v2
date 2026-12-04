@@ -21,6 +21,8 @@ def install_monitoring_portal(settings):
         require(revisions["application"] == "d003a01a7230" and revisions["security"] in SECURITY_REVISIONS,
                 "MONITORING_PORTAL_WRONG_REVISION")
         runtime_privileges(connection, settings)
+        require(connection.execute(text("SELECT NOT (policy ? '$monitoring_scope') FROM network_control.control WHERE id=1"))
+                .scalar_one(), "MONITORING_PORTAL_ALREADY_HAS_SCOPED_POLICY")
         connection.execute(text("SELECT pg_advisory_xact_lock(701030115)"))
         require(connection.execute(text("SELECT to_regprocedure(:pilot) IS NOT NULL"),
                                    {"pilot": PILOT}).scalar_one(), "MONITORING_PORTAL_REQUIRES_PILOT")

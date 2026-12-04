@@ -156,8 +156,8 @@ def configured_target_allowed(session,cid,portal):
     row=session.execute(select(c.resource_id,v.identifier_id,v.namespace,func.host(v.target_ipv4),v.port).where(
         c.id==cid,v.check_id==c.id,v.revision==c.current_revision)).one()
     rid, identifier, namespace, address, port = row
-    binding = session.scalar(select(func.network_control.runtime_contract(namespace)))['binding']
-    if not target_allowed(binding, address, port):
+    contract = session.scalar(select(func.network_control.runtime_contract(namespace)))
+    if scope_restriction(contract['binding'], address, port, contract.get('monitoring_scope')):
         raise Problem(409,'target_outside_scope' if portal else 'target_not_allowed')
     if portal and (current_app.config.get('MONITORING_TARGETS') or {}).get(cid) != (namespace,address,port):
         if not exact_target(session, rid, identifier, namespace, address, port):
@@ -256,8 +256,9 @@ def overview():
             value = with_effective_state(value)
             ns, ipv4, port = value['namespace'], value['ipv4'], value['port']
             if ns not in bindings:
-                bindings[ns] = session.scalar(select(func.network_control.runtime_contract(ns)))['binding']
-            allowed = target_allowed(bindings[ns], ipv4, port)
+                bindings[ns] = session.scalar(select(func.network_control.runtime_contract(ns)))
+            binding = bindings[ns]
+            allowed = scope_restriction(binding['binding'], ipv4, port, binding.get('monitoring_scope')) is None
             authorized = (False if not allowed else None if targets is None else
                           targets.get(UUID(value['id'])) == (ns, ipv4, port))
             if allowed and portal and authorized is not True:
@@ -351,7 +352,14 @@ def target_identifier(session, resource, identifier):
     return i
 
 
-def scope_restriction(binding, address, port):
+def scope_restriction(binding, address, port, network_ports=None):
+    if network_ports is not None:
+        if not any(ipaddress.IPv4Address(address) in n for n in PRIVATE_NETWORKS):
+            return 'network'
+        matching = [ports for network, ports in network_ports.items() if address_allowed({'networks':[network]},address)]
+        if not matching:
+            return 'network'
+        return None if any(port in ports for ports in matching) else 'port'
     if not isinstance(binding,dict):
         return 'namespace'
     if not any(ipaddress.IPv4Address(address) in n for n in PRIVATE_NETWORKS) or not address_allowed(binding,address):
@@ -400,7 +408,7 @@ def add_check(resource_id):
         if namespace != data['namespace']:
             raise Problem(409,'invalid_target')
         contract = session.scalar(select(func.network_control.runtime_contract(namespace)))
-        if scope_restriction(contract['binding'],address,port):
+        if scope_restriction(contract['binding'],address,port,contract.get('monitoring_scope')):
             raise Problem(409,'target_outside_scope')
         c, v = Check.__table__.c, CheckVersion.__table__.c
         matches = session.execute(select(c.id,c.row_version,c.enabled,v.identifier_id,v.interval_seconds,v.timeout_ms)
@@ -462,7 +470,7 @@ def target_authorization(resource_id):
         portal = portal_targets(session)
         contract = session.scalar(select(func.network_control.runtime_contract(namespace)))
         binding = contract['binding']
-        restriction = scope_restriction(binding,address,port)
+        restriction = scope_restriction(binding,address,port,contract.get('monitoring_scope'))
         state = 'unavailable'
         if restriction:
             state = 'outside_scope'

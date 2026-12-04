@@ -49,11 +49,20 @@ export async function getMonitoringScope(namespace: string | null, signal: Abort
   const data = await request('/admin/monitoring-scope', { query, signal });
   if (!isRecord(data) || !(data.namespace === null || typeof data.namespace === 'string') ||
       typeof data.paused !== 'boolean') return invalidResponse();
+  const scoped = data.network_ports;
   const binding = data.binding;
-  if (binding === null) return { namespace: data.namespace, binding, paused: data.paused };
-  if (!isRecord(binding) || !Array.isArray(binding.networks) || !binding.networks.every(n => typeof n === 'string') ||
-      !Array.isArray(binding.ports) || !binding.ports.every(p => Number.isInteger(p) && p >= 1 && p <= 65535))
-    return invalidResponse();
-  return { namespace: data.namespace, binding: { networks: binding.networks as string[], ports: binding.ports as number[] },
-    paused: data.paused };
+  const validPorts = (value:unknown):value is number[] => Array.isArray(value) &&
+    value.every(p => Number.isInteger(p) && p >= 1 && p <= 65535);
+  let rows: {network:string;ports:number[]}[] = [];
+  if (scoped !== undefined) {
+    if (!isRecord(scoped) || !Object.values(scoped).every(validPorts)) return invalidResponse();
+    rows = Object.entries(scoped).map(([network,ports]) => ({network,ports:ports as number[]}));
+  } else if (binding !== null) {
+    if (!isRecord(binding) || !Array.isArray(binding.networks) ||
+        !binding.networks.every(n => typeof n === 'string') || !validPorts(binding.ports))
+      return invalidResponse();
+    const ports = binding.ports;
+    rows = binding.networks.map(network => ({network,ports}));
+  }
+  return { namespace:data.namespace, rows, paused:data.paused };
 }

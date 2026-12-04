@@ -73,6 +73,19 @@ describe('Administração', () => {
     expect(panel.queryByRole('button',{name:/Guardar/})).not.toBeInTheDocument();
   });
 
+  it('apresenta os pares efetivos de Monitoring sem cruzar redes e portas', async () => {
+    http(['security_admin'], url => url.pathname.endsWith('/admin/monitoring-scope')
+      ? json({namespace:'staging',binding:{networks:['10.10.77.160/32'],ports:[443]},
+        network_ports:{'10.10.77.0/24':[22],'10.10.77.160/32':[443]},paused:false})
+      : json(operations));
+    renderApp('/admin?namespace=staging#monitoring-scope');
+    const heading=await screen.findByRole('heading',{name:'Âmbito de Monitoring'});
+    const panel=within(heading.closest('section')!);
+    expect((await panel.findByText('10.10.77.0/24')).closest('li')).toHaveTextContent('TCP 22');
+    expect(panel.getByText('10.10.77.160/32').closest('li')).toHaveTextContent('TCP 443');
+    expect(panel.queryByText(/22, 443/)).not.toBeInTheDocument();
+  });
+
   it('guarda a política da rede e os limites pela API administrativa', async () => {
     http(['security_admin'], (url, options) => {
       if (url.pathname.endsWith('/admin/discovery-policy')) {

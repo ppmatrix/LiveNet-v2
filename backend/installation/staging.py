@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import pwd
 import ssl
+import subprocess
 from urllib.parse import urlsplit
 from urllib.request import HTTPSHandler, ProxyHandler, build_opener
 from uuid import UUID
@@ -20,8 +21,9 @@ from app.monitoring.targets import load_targets
 from installation import Refused, require
 from installation.admin import grants, provision, scram
 from installation.config import Settings
-from installation.dev_boot import admin_connection, check_egress, recover_idle, wait_for
+from installation.dev_boot import admin_connection, check_egress, nft, recover_idle, wait_for
 from installation.monitoring import MonitorSettings
+from installation.monitoring_scope import install_scope, parse_scope, scope_allows
 from installation.monitoring_storage import (
     WORKER, configure_storage_privileges, migrate_storage, prepare_storage, storage_revisions,
 )
@@ -133,10 +135,17 @@ def enable_network(settings, binding, policy):
         require(row == 1, 'STAGING_NETWORK_NOT_PAUSED')
 
 
-def egress_reference(uid, database, targets):
+def egress_reference(uid, database, targets, scope=None):
     require(type(uid) is int and uid > 0, 'STAGING_WORKER_UID')
     db, port = str(IPv4Address(database['host'])), database['port']
-    endpoints = sorted({(db, port)} | {(ip, port) for _, ip, port in targets.values()})
+    if scope is None:
+        checks = {(ip, port) for _, ip, port in targets.values()}
+    else:
+        def destination(network):
+            cidr = IPv4Network(network)
+            return str(cidr.network_address) if cidr.prefixlen == 32 else str(cidr)
+        checks = {(destination(network), port) for network, ports in scope.items() for port in ports}
+    endpoints = sorted({(db, port)} | checks)
     rules = ''.join(f'\t\tip daddr {ip} tcp dport {port} ct direction original '
                     f'ct original ip daddr {ip} ct original proto-dst {port} counter accept\n'
                     for ip, port in endpoints)
@@ -215,11 +224,43 @@ def worker_preflight(settings, binding, policy, args):
         require(not row.paused and row.policy.get(binding.namespace) == policy
                 and all(ns == binding.namespace and target_allowed(policy, ip, port)
                         for ns, ip, port in targets.values()), 'STAGING_MONITORING_POLICY')
+        scope = row.policy.get('$monitoring_scope',{}).get(binding.namespace)
+        if scope is not None:
+            require(all(scope_allows(scope,ip,port) for _,ip,port in targets.values()),
+                    'STAGING_MONITORING_SCOPE_LEGACY_TARGET')
         require(connection.execute(text('SELECT monitoring.pilot_ready(:host)'),
                                    {'host':binding.host_id}).scalar_one(), 'STAGING_DISCOVERY_NOT_READY')
     recover_idle(settings, binding, 'monitoring')
-    expected = egress_reference(pwd.getpwnam(args.worker_user).pw_uid, worker.values['database'], targets)
+    expected = egress_reference(pwd.getpwnam(args.worker_user).pw_uid, worker.values['database'], targets, scope)
     check_egress(expected, EGRESS, restore=True)
+
+
+def configure_monitoring_scope(settings, binding, args):
+    require(binding.mode == 'controlled' and binding.namespace == 'staging', 'STAGING_CONTROLLED_REQUIRED')
+    state = subprocess.run(
+        ['/usr/bin/systemctl','show','livenet-staging-monitoring.service',
+         '-p','MainPID','-p','ControlPID','-p','ActiveState'],
+        check=True,capture_output=True,text=True,timeout=5,
+    ).stdout.splitlines()
+    require('MainPID=0' in state and 'ControlPID=0' in state and 'ActiveState=inactive' in state,
+            'STAGING_MONITORING_SCOPE_REQUIRES_STOPPED_WORKER')
+    targets = load_targets(args.targets_file)
+    scope = parse_scope(args.allow)
+    database = settings.values['database']
+    uid = pwd.getpwnam(args.worker_user).pw_uid
+    baseline = egress_reference(uid,database,targets)
+    expected = egress_reference(uid,database,targets,scope)
+    actual = nft('-s','list','table','inet',EGRESS).strip()
+    require(actual in (baseline,expected),'STAGING_MONITORING_EGRESS_DIVERGED')
+    transaction = f'delete table inet {EGRESS}\n{expected}\n'
+    if actual != expected:
+        nft('--check','-f','-',source=transaction)
+    result = install_scope(settings,binding.namespace,scope,targets)
+    if actual != expected:
+        require(nft('-s','list','table','inet',EGRESS).strip()==baseline,'STAGING_MONITORING_EGRESS_DIVERGED')
+        nft('-f','-',source=transaction)
+    check_egress(expected,EGRESS)
+    print(json.dumps(result),flush=True)
 
 
 def main():
@@ -235,11 +276,12 @@ def main():
     parser.add_argument('--https-ca')
     parser.add_argument('--lan-cidr', action='append', default=[])
     parser.add_argument('--pid', type=int)
+    parser.add_argument('--allow',action='append',default=[])
     phases = dict(provision=provision, migrate=lambda s: migrate(s, expected_application='base', expected_security='base'),
                   grants=grants, **{'prepare-storage':prepare_storage,'migrate-storage':migrate_storage,
                   'storage-grants':configure_storage_privileges,'rbac-administration':upgrade_administration})
     parser.add_argument('action', choices=(*phases, 'worker-profile', 'enable-network', 'prepare-web',
-                                           'web-ready', 'prepare-monitoring'))
+                                           'web-ready', 'prepare-monitoring', 'install-monitoring-scope'))
     args = parser.parse_args()
     try:
         settings = load(args.config)
@@ -253,6 +295,8 @@ def main():
             binding, policy = network_policy(args.network_config, args.discovery_config)
             if args.action == 'enable-network':
                 enable_network(settings, binding, policy)
+            elif args.action == 'install-monitoring-scope':
+                configure_monitoring_scope(settings,binding,args)
             elif args.action == 'prepare-monitoring':
                 worker_preflight(settings, binding, policy, args)
             else:

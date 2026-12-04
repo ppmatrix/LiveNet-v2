@@ -41,8 +41,8 @@ function MonitoringScope() {
     {result.status === 'success' && <>
       {result.data.namespace && <p>Namespace {result.data.namespace}</p>}
       {result.data.paused && <p>Operações de rede pausadas.</p>}
-      {result.data.binding ? <ul>{result.data.binding.networks.map(network =>
-        <li key={network}><strong>{network}</strong> · TCP {result.data.binding?.ports.join(', ')}</li>)}</ul>
+      {result.data.rows.length ? <ul>{result.data.rows.map(({network,ports}) =>
+        <li key={network}><strong>{network}</strong> · TCP {ports.join(', ')}</li>)}</ul>
         : <p>Sem âmbito confirmado pelo controlador.</p>}
       <p>As regras de saída do worker são verificadas na instalação. Este ecrã é de leitura.</p>
     </>}

@@ -103,7 +103,10 @@ def monitoring_scope():
             binding = {key: configured[key] for key in ('networks','ports')} if isinstance(configured,dict) else None
     except SQLAlchemyError:
         raise SecurityError(503,'monitoring_unavailable','Âmbito do controlador por confirmar.') from None
-    response = jsonify(namespace=namespace, binding=binding, paused=contract['paused'])
+    result = dict(namespace=namespace, binding=binding, paused=contract['paused'])
+    if contract.get('monitoring_scope') is not None:
+        result['network_ports'] = contract['monitoring_scope']
+    response = jsonify(result)
     response.headers['Cache-Control'] = 'no-store'
     return response
 
