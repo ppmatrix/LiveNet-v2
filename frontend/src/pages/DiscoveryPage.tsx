@@ -2,7 +2,7 @@ import { useCallback,useRef,useState } from 'react';
 import { Link,useNavigate,useParams } from 'react-router';
 import { useRemote } from '../api/useRemote';
 import { ApiError,errorMessage } from '../api/client';
-import { getDiscoveryConfig,getJobs,startJob,cancelJob,getCandidate,createFromCandidate,associateCandidate } from '../api/discovery';
+import { getDiscoveryConfig,wholeNetworkBudget,getJobs,startJob,cancelJob,getCandidate,createFromCandidate,associateCandidate } from '../api/discovery';
 import { useSession } from '../auth/SessionProvider';
 import { ErrorNotice,Loading } from '../components/Feedback';
 import { formatDate } from '../components/ResourceState';
@@ -30,14 +30,17 @@ export function DiscoveryPage() {
   const {result,retry}=useRemote(load);
   const [network,setNetwork]=useState('');
   const [range,setRange]=useState(false);
+  const [rejectedBudget,setRejectedBudget]=useState<string>();
   const [target,setTarget]=useState('');const [pending,setPending]=useState(false);const [error,setError]=useState<string|null>(null);const [uncertain,setUncertain]=useState(false);const busy=useRef(false);
   const policy=result.status==='success'?result.data.config.policy:null;
   const selected=policy?.networks.includes(network)?network:policy?.networks[0]??'';
   const ports=policy?.network_ports?.[selected]??policy?.ports??[];
   const ready=result.status==='success'&&result.data.config.operational.state==='READY';
-  const budget=!range&&result.status==='success'?result.data.config.whole_network?.[selected]:undefined;
+  const budget=!range&&result.status==='success'?wholeNetworkBudget(result.data.config,selected):undefined;
+  const budgetKey=budget&&policy?JSON.stringify([selected,budget.connection_seconds,policy.job_timeout]):undefined;
   const targetLimit=Boolean(budget&&policy&&budget.targets>policy.max_targets);
-  const timeLimit=Boolean(budget&&policy&&budget.connection_seconds>=policy.job_timeout);
+  const timeLimit=Boolean(budget&&policy&&
+    (budget.connection_seconds>=policy.job_timeout||rejectedBudget===budgetKey));
   async function start(event:React.FormEvent) {
     event.preventDefault();if(busy.current||!ready||targetLimit||timeLimit)return;
     if(range&&!target.trim()){setError('Indique um intervalo IPv4 no formato início-fim.');return;}
@@ -45,6 +48,11 @@ export function DiscoveryPage() {
     try { const job=await startJob(selected,range?target.trim():selected);navigate('/discovery/jobs/'+job.id); }
     catch(failure) {
       if(failure instanceof ApiError&&failure.status===401)expire();
+      else if(failure instanceof ApiError&&failure.code==='discovery_job_timeout_too_short'&&!range) {
+        setRejectedBudget(budgetKey);
+        setError(errorMessage(failure));
+        retry();
+      }
       else {setError(errorMessage(failure));setUncertain(!(failure instanceof ApiError)||failure.status===0||failure.status>=500);if(failure instanceof ApiError&&failure.status===503)retry();}
     } finally {busy.current=false;setPending(false);}
   }
@@ -62,13 +70,13 @@ export function DiscoveryPage() {
         <p className="context-note">Máximo {result.data.config.policy!.max_targets} alvos; {result.data.config.policy!.concurrency} ligações em paralelo; timeout por ligação {result.data.config.policy!.target_timeout}s; execução até {result.data.config.policy!.job_timeout}s.</p>
         {session.user?.roles.includes('inventory_editor')&&<form onSubmit={start}>
           <label htmlFor="discovery-network">Rede IPv4 autorizada</label>
-          <select id="discovery-network" value={selected} disabled={pending||!ready} onChange={event=>setNetwork(event.target.value)}>
+          <select id="discovery-network" value={selected} disabled={pending||!ready} onChange={event=>{setNetwork(event.target.value);setError(null);}}>
             {policy?.networks.map(net=><option key={net}>{net}</option>)}
           </select>
           <p>Portas autorizadas nesta rede: TCP {ports.join(', ')}.</p>
           <label htmlFor="discovery-scope">Âmbito da execução</label>
           <select id="discovery-scope" disabled={pending||!ready} value={range?'range':'whole'}
-            onChange={event=>setRange(event.target.value==='range')}>
+            onChange={event=>{setRange(event.target.value==='range');setError(null);}}>
             <option value="whole">Rede inteira</option><option value="range">Intervalo IPv4</option>
           </select>
           {range&&<><label htmlFor="discovery-target">Intervalo início-fim</label>
@@ -81,7 +89,7 @@ export function DiscoveryPage() {
           {targetLimit&&<ErrorNotice message="A rede inteira excede o limite de alvos por execução."/>}
           {timeLimit&&<ErrorNotice message="O prazo global é insuficiente para a rede inteira. Ajuste os limites ou selecione um intervalo."/>}
           {session.user?.roles.includes('security_admin')&&(targetLimit||timeLimit)&&<Link to="/admin">Ajustar limites em Administração</Link>}
-          {error&&<ErrorNotice message={error}/>}
+          {error&&!timeLimit&&<ErrorNotice message={error}/>}
           <div className="page-actions"><button className="button" disabled={pending||uncertain||!ready||targetLimit||timeLimit}>{pending?'A iniciar…':'Iniciar descoberta'}</button>
             {uncertain&&<button type="button" className="button button-secondary" onClick={()=>{retry();setError('Consulte as execuções antes de voltar a iniciar.');}}>Consultar execuções</button>}</div>
         </form>}

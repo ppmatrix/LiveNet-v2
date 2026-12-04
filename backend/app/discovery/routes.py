@@ -14,7 +14,11 @@ bp=Blueprint('discovery',__name__)
 
 @bp.errorhandler(Exception)
 def failure(error):
-    if isinstance(error, TargetError):status,code=400,error.code
+    message='Não foi possível concluir o pedido de descoberta.'
+    if isinstance(error, TargetError):
+        status,code=400,error.code
+        if code=='discovery_job_timeout_too_short':
+            message='O prazo global é insuficiente para a rede inteira.'
     elif isinstance(error,Problem):status,code=error.status,error.code
     elif isinstance(error,InventoryHTTPError):status,code=error.status,error.code
     elif isinstance(error,SecurityError):status,code=error.code,error.error_code
@@ -25,7 +29,7 @@ def failure(error):
         # failure. Do not keep admitting or probing after that uncertainty.
         current_app.extensions['discovery']['coordinator'].block('persistence_uncertain')
         status,code=503,'discovery_unavailable'
-    return jsonify(error=dict(code=code,message='Não foi possível concluir o pedido de descoberta.')),status
+    return jsonify(error=dict(code=code,message=message)),status
 
 
 def access(write=False,enabled=True):
@@ -39,9 +43,11 @@ def access(write=False,enabled=True):
 @bp.get('/config')
 def configuration():
     extension,*_=access(enabled=False);policy=extension['policy']
-    return jsonify(enabled=policy is not None,policy=policy.snapshot() if policy else None,
-                   whole_network=policy.whole_network_budgets() if policy else {},
-                   operational=extension['coordinator'].public())
+    response = jsonify(enabled=policy is not None,policy=policy.snapshot() if policy else None,
+                       whole_network=policy.whole_network_budgets() if policy else {},
+                       operational=extension['coordinator'].public())
+    response.headers['Cache-Control'] = 'no-store'
+    return response
 
 
 @bp.get('/jobs')

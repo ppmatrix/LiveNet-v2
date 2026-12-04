@@ -516,6 +516,7 @@ def test_resource_history_api_read_permission_and_disabled_detection(store):
 @pytest.mark.parametrize('concurrency,job_timeout,seconds,include_network', [
     (1, 15, 1524, True),
     (3, 300, 510, True),
+    (3, 15, 170, True),
     (3, 170, 170, False),
 ])
 def test_whole_network_refuses_insufficient_deadline_before_enqueue(
@@ -524,14 +525,16 @@ def test_whole_network_refuses_insufficient_deadline_before_enqueue(
     repo, sessions, identity = store
     target = '10.42.0.0/24'
     p = policy(max_targets=254, concurrency=concurrency, ports=[22, 443],
-               target_timeout=3 if include_network else 1, job_timeout=job_timeout)
+               target_timeout=3 if seconds > 170 else 1, job_timeout=job_timeout)
     worker = ready_worker(repo, p)
     access = SimpleNamespace(resolve_identity=lambda: identity, read_scope=lambda _: true(),
                              can_create=lambda *args: True)
     app = create_app('testing', inventory_access=access, inventory_session_factory=sessions, discovery_policy=p)
     app.extensions['discovery'].update(coordinator=worker.coordinator, repository=repo)
     client = app.test_client()
-    assert client.get('/api/v1/discovery/config').json['whole_network'][target] == {
+    configuration = client.get('/api/v1/discovery/config')
+    assert configuration.headers['Cache-Control'] == 'no-store'
+    assert configuration.json['whole_network'][target] == {
         'targets': 254, 'connection_seconds': seconds,
     }
     payload = {'target': target}
@@ -539,7 +542,10 @@ def test_whole_network_refuses_insufficient_deadline_before_enqueue(
         payload['network'] = target
     refused = client.post('/api/v1/discovery/jobs', json=payload)
     assert refused.status_code == 400
-    assert refused.json['error']['code'] == 'discovery_job_timeout_too_short'
+    assert refused.json['error'] == {
+        'code': 'discovery_job_timeout_too_short',
+        'message': 'O prazo global é insuficiente para a rede inteira.',
+    }
     assert repo.jobs() == [] and worker.coordinator.state == 'READY'
     worker.probe.assert_not_called()
 

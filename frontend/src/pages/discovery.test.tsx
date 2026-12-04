@@ -5,7 +5,7 @@ import { emptyDiscoveryHistory,mockHttp,json,failure,resource,user } from '../te
 import type { Handler } from '../test/http';
 import { renderApp } from '../test/renderApp';
 import type { DiscoveryConfig } from '../api/discovery';
-const config:DiscoveryConfig={enabled:true,operational:{state:'READY',reason:null},policy:{networks:['10.42.0.0/24'],ports:[22,443],max_targets:16,concurrency:2,target_timeout:.2,job_timeout:2,max_jobs:2}};
+const config:DiscoveryConfig={enabled:true,operational:{state:'READY',reason:null},policy:{networks:['10.42.0.0/24'],ports:[22,443],max_targets:254,concurrency:2,target_timeout:.2,job_timeout:60,max_jobs:2}};
 const observation={id:'710818f5-07aa-4ae0-b198-ed5fa53277ac',ip:'10.42.0.5',hostname:null,outcome:'responded',observed_at:'2026-11-08T12:00:00Z',evidence:{method:'tcp_connect',ports:[{port:22,result:'refused'}]},decision:null};
 const job={id:'aa47bc28-853d-41c0-9596-c02cbce6ebce',target:'10.42.0.5/32',status:'completed',total:1,processed:1,observations:[observation]};
 const candidate={...observation,possible_matches:[],matches_truncated:false,previous_observations:[]};
@@ -75,13 +75,17 @@ describe('Descoberta manual',()=>{
     expect(progress).toHaveAttribute('max','254');
     expect(progress).toHaveAttribute('value','254');
   });
-  it('avisa antes de iniciar uma rede inteira que não cabe no prazo',async()=>{
+  const shortDeadline = {
+    ...config, policy:{...config.policy!,max_targets:254,concurrency:3,target_timeout:1,job_timeout:15},
+  };
+
+  it.each([true,false])('bloqueia a rede inteira com prazo insuficiente (estimativa da API: %s)',async(reported)=>{
     const mock=http(()=>json({items:[]}),true,{
-      ...config, policy:{...config.policy!,max_targets:254,concurrency:3,target_timeout:3,job_timeout:300},
-      whole_network:{'10.42.0.0/24':{targets:254,connection_seconds:510}},
+      ...shortDeadline,
+      ...(reported ? {whole_network:{'10.42.0.0/24':{targets:254,connection_seconds:170}}} : {}),
     });
     renderApp('/discovery');
-    expect(await screen.findByText(/254 alvos · até 510 s/)).toBeVisible();
+    expect(await screen.findByText(/254 alvos · até 170 s/)).toBeVisible();
     expect(screen.getByRole('alert')).toHaveTextContent('O prazo global é insuficiente');
     const start=screen.getByRole('button',{name:'Iniciar descoberta'});
     expect(start).toBeDisabled();
@@ -89,6 +93,32 @@ describe('Descoberta manual',()=>{
     expect(mock.mock.calls.some(([, options])=>options?.method==='POST')).toBe(false);
     await userEvent.selectOptions(screen.getByLabelText('Âmbito da execução'),'range');
     expect(start).toBeEnabled();
+  });
+
+  it('explica a recusa da API e atualiza os limites antes de permitir outro pedido',async()=>{
+    let writes=0, reads=0;
+    const mock=mockHttp((url,options)=>{
+      if(url.pathname.endsWith('/auth/me'))return json({user:{...user,roles:['inventory_editor']}});
+      if(url.pathname.endsWith('/auth/csrf'))return json({csrf_token:'discovery-test-csrf'});
+      if(url.pathname.endsWith('/discovery/config')){
+        reads++;
+        return json(reads===1 ? {...shortDeadline,policy:{...shortDeadline.policy,job_timeout:300}} : shortDeadline);
+      }
+      if(options.method==='POST'){
+        writes++;
+        return failure(400,'discovery_job_timeout_too_short');
+      }
+      return json({items:[]});
+    });
+    renderApp('/discovery');
+    const start=await screen.findByRole('button',{name:'Iniciar descoberta'});
+    expect(start).toBeEnabled();
+    await userEvent.click(start);
+    expect(await screen.findByRole('alert')).toHaveTextContent('O prazo global é insuficiente');
+    expect(screen.getByRole('button',{name:'Iniciar descoberta'})).toBeDisabled();
+    expect(screen.getByText(/execução até 15s/)).toBeVisible();
+    expect(writes).toBe(1);
+    expect(mock.mock.calls.filter(([url])=>String(url).endsWith('/discovery/config'))).toHaveLength(2);
   });
 
   it('mostra os limites guardados na execução mesmo após alteração da configuração',async()=>{

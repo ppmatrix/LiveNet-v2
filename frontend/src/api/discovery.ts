@@ -10,6 +10,19 @@ export interface DiscoveryConfig {
   enabled:boolean; policy:DiscoveryPolicy|null; operational:DiscoveryOperational;
   whole_network?:Record<string,{targets:number;connection_seconds:number}>;
 }
+export function wholeNetworkBudget(config: DiscoveryConfig, network: string) {
+  const reported = config.whole_network?.[network];
+  if (reported) return reported;
+  const policy = config.policy;
+  if (!policy?.networks.includes(network)) return undefined;
+  const prefix = Number(network.split('/')[1]);
+  if (!Number.isInteger(prefix) || prefix < 0 || prefix > 32) return undefined;
+  const targets = 2 ** (32 - prefix) - (prefix < 31 ? 2 : 0);
+  const ports = policy.network_ports?.[network] ?? policy.ports;
+  const seconds = Math.ceil(targets / policy.concurrency) * ports.length * policy.target_timeout;
+  return { targets, connection_seconds: Number(seconds.toFixed(9)) };
+}
+
 export interface Observation {
   id:string; ip:string; hostname:null; outcome:'responded'|'no_response'|'error'; observed_at:string;
   evidence:{ method:string; ports:{port:number; result:string; code?:string; errno?:number}[] };
