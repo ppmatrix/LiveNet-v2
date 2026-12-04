@@ -266,6 +266,9 @@ def test_resource_availability_aggregates_current_checks_and_respects_scope(api,
     state('unknown')
     observe(primary, 'connected', 2)
     state('up')
+    assert client.get(path+'?resource_id='+str(s.rid),base_url=ORIGIN).json == read().json
+    assert client.get(path+'?resource_id='+str(uuid4()),base_url=ORIGIN).json == {'items': []}
+
     observe(secondary, 'refused', 3)
     state('down')
     with s.pg.admin.begin() as connection:
@@ -283,3 +286,66 @@ def test_resource_availability_aggregates_current_checks_and_respects_scope(api,
     access = api.app.extensions['inventory'].access
     monkeypatch.setattr(access, 'read_scope', lambda _: Resource.id != s.rid)
     assert read().json == {'items': []}
+
+
+def test_tensorcore_network_write_reuses_and_replaces_manual_links(api, monkeypatch):
+    s = api.s
+    client = api.login('isolated')
+    tensor = s.rid
+    lan, new_lan, other_lan, cluster, hidden = (uuid4() for _ in range(5))
+    path = f'/api/v1/inventory/resources/{tensor}/networks'
+    map_path = '/api/v1/inventory/map'
+    headers = {'Origin':ORIGIN,'X-CSRF-Token':csrf(client)}
+
+    with s.pg.admin.begin() as c:
+        sql(c,"UPDATE inventory.resources SET display_name='TensorCore',resource_type='physical_host' WHERE id=:id",
+            id=tensor)
+        for rid,name,kind in [(lan,'ppmatrix','network'),(new_lan,'Outra rede','network'),
+                              (other_lan,'Rede de gestão','network'),(cluster,'Proxmox','cluster'),
+                              (hidden,'Reservada','network')]:
+            sql(c,"""INSERT INTO inventory.resources
+                (id,resource_type,display_name,attributes,administrative_state,created_at,updated_at,row_version)
+                VALUES(:id,:kind,:name,'{}','active',now(),now(),1)""",id=rid,kind=kind,name=name)
+        for source,target in ((cluster,lan),(other_lan,tensor)):
+            sql(c,"""INSERT INTO inventory.resource_relations
+                (id,source_resource_id,target_resource_id,relation_type,source_type,valid_from)
+                VALUES(gen_random_uuid(),:source,:target,'connected_to','manual',now())""",
+                source=source,target=target)
+    grant_inventory_map(s.pg.settings,proxmox_import=True)
+
+    def put(network,previous=None):
+        data={'network_id':str(network)}
+        if previous is not None:
+            data['replace_network_id']=str(previous)
+        return client.put(path,base_url=ORIGIN,headers=headers,json=data)
+
+    def edges():
+        return {(row['parent_id'],row['child_id'],row['relation_type'])
+                for row in client.get(map_path,base_url=ORIGIN).json['edges']}
+
+    assert put(cluster).status_code==400
+    assert client.put(path,base_url=ORIGIN,json={'network_id':str(lan)}).status_code==403
+    access=api.app.extensions['inventory'].access
+    with monkeypatch.context() as patch:
+        patch.setattr(access,'read_scope',lambda _: Resource.id!=hidden)
+        assert put(hidden).status_code==404
+        patch.setattr(access,'update_scope',lambda _: None)
+        assert put(lan).status_code==403
+
+    assert put(other_lan).status_code==200  # The reciprocal row is equivalent.
+    first=put(lan)
+    assert first.status_code==200, first.json
+    assert {item['id'] for item in first.json['items']}=={str(lan),str(other_lan)}
+    assert put(lan).json==first.json
+    assert {(str(lan),str(cluster),'connected_to'),(str(lan),str(tensor),'connected_to')}<=edges()
+
+    moved=put(new_lan,lan)
+    assert moved.status_code==200, moved.json
+    assert put(new_lan,lan).json==moved.json
+    assert {item['id'] for item in moved.json['items']}=={str(new_lan),str(other_lan)}
+    assert edges()=={(str(lan),str(cluster),'connected_to'),(str(other_lan),str(tensor),'connected_to'),
+                     (str(new_lan),str(tensor),'connected_to')}
+    with s.pg.admin.connect() as c:
+        assert sql(c,"""SELECT count(*), count(valid_until) FROM inventory.resource_relations
+            WHERE source_resource_id=:r AND target_resource_id=:n""",r=tensor,n=lan).one()==(1,1)
+        assert sql(c,"SELECT count(*) FROM audit.events WHERE action='inventory.network_link.updated'").scalar_one()==2

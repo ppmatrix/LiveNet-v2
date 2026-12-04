@@ -24,7 +24,7 @@ from werkzeug.exceptions import HTTPException
 from app.core.database import create_database_engine, create_session_factory
 from app.security.errors import SecurityError
 from app.inventory.access import DenyInventoryAccess, InventoryIdentity
-from app.inventory import service
+from app.inventory import network_links, service
 from app.inventory.schemas import (
     InventoryValidationError, serialize_resource, validate_creation,
     validate_query, validate_resource_id, validate_update,
@@ -157,6 +157,40 @@ def get_inventory_map():
     with dependencies.open_session() as session, session.begin():
         payload = service.inventory_map(session, scope)
     return jsonify(payload)
+
+
+@inventory_bp.route("/resources/<resource_id>/networks", methods=["GET", "PUT"])
+def resource_networks(resource_id):
+    dependencies, identity = _caller()
+    read_scope = _read_scope(dependencies, identity)
+    rid = validate_resource_id(resource_id)
+    if request.method == 'PUT':
+        write_scope = dependencies.access.update_scope(identity)
+        if write_scope is None:
+            raise InventoryHTTPError(403, "forbidden", "Operação não permitida.")
+        if not isinstance(write_scope, ColumnElement):
+            raise RuntimeError("Invalid edit scope integration")
+        if not request.is_json:
+            raise InventoryHTTPError(415, "unsupported_media_type", "É necessário application/json.")
+        request.max_content_length = 4096
+        data = request.get_json()
+        if not isinstance(data, dict) or set(data)-{'network_id','replace_network_id'} or 'network_id' not in data:
+            raise InventoryValidationError("Ligação à rede inválida.")
+        network_id = validate_resource_id(data['network_id'])
+        previous = validate_resource_id(data['replace_network_id']) if 'replace_network_id' in data else None
+    with dependencies.open_session() as session, session.begin():
+        if request.method == 'PUT':
+            try:
+                items = network_links.set_link(session,identity,read_scope,write_scope,rid,network_id,previous)
+            except network_links.NetworkLinkError as error:
+                raise InventoryHTTPError(error.status,error.code,error.message) from None
+        else:
+            if service.get_resource(session,read_scope,rid) is None:
+                raise InventoryHTTPError(404,"not_found","Recurso não encontrado.")
+            items = network_links.current_links(session,read_scope,rid)
+    response = jsonify(items=items)
+    response.headers['Cache-Control'] = 'no-store'
+    return response
 
 
 @inventory_bp.get("/resources/<resource_id>/hosts")

@@ -88,8 +88,9 @@ export function serviceStatus(s:unknown):MonitoringService {
 
 export type ResourceAvailability = 'up' | 'down' | 'unknown';
 
-export async function getResourceAvailability(signal: AbortSignal): Promise<Map<string, ResourceAvailability>> {
-  const raw = await request('/monitoring/resource-availability', { signal });
+export async function getResourceAvailability(signal: AbortSignal, resourceId?: string): Promise<Map<string, ResourceAvailability>> {
+  const query = resourceId ? new URLSearchParams({resource_id:resourceId}) : undefined;
+  const raw = await request('/monitoring/resource-availability', { signal, query });
   if (!isRecord(raw) || !Array.isArray(raw.items)) return invalidResponse();
   const states = new Map<string, ResourceAvailability>();
   for (const item of raw.items) {

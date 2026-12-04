@@ -19,7 +19,8 @@ function http(handler:Handler,roles=editor,identifiers=[identifier],
     if(url.pathname.endsWith('/auth/me'))return json({user:{...user,roles}});
     if(url.pathname.endsWith('/auth/csrf'))return json({csrf_token:'monitoring-csrf'});
     if(url.pathname.endsWith('/inventory/resources/'+resource.id))return json(resource);
-    if(url.pathname.endsWith('/identifiers'))return json({...page(identifiers.map(i=>({...i,resource_id:url.pathname.split('/').at(-2)}))),resource_row_version:1});
+    if(url.pathname.endsWith('/networks')||url.pathname.endsWith('/monitoring/resource-availability'))return json({items:[]});
+  if(url.pathname.endsWith('/identifiers'))return json({...page(identifiers.map(i=>({...i,resource_id:url.pathname.split('/').at(-2)}))),resource_row_version:1});
     if(url.pathname.endsWith('/history'))return json({resource_id:resource.id,...page()});
     if(url.pathname.endsWith('/target-authorization')&&!options.method)return status(url);
     if(url.pathname.endsWith('/target-authorization')&&options.method==='GET')return status(url);
@@ -245,7 +246,7 @@ describe('Disponibilidade Inventory',()=>{
   it('mostra o círculo cinzento na ficha sem checks', async () => {
     http(() => json(page()), ['inventory_reader', 'monitoring_reader']);
     renderApp('/inventory/' + resource.id);
-    expect(await screen.findByText('Sem checks configurados.')).toHaveAttribute('data-tone', 'neutral');
+    expect(await within(await screen.findByRole('region',{name:'Disponibilidade'})).findByText('Sem checks configurados.')).toHaveAttribute('data-tone','neutral');
   });
 
   it.each(['timeout','503'])('preserva rascunho após %s e consulta sem repetir POST',async kind=>{
@@ -285,7 +286,7 @@ describe('MON-FUNC-01 — estado do serviço',()=>{
     http((_url,options)=>{requests.push(options);return json({...page(),service});},['inventory_reader','monitoring_reader']);
     renderApp('/inventory/'+resource.id);
     expect(await screen.findByText(/Serviço Monitoring globalmente inativo/)).toBeInTheDocument();
-    expect(screen.getByText('Sem checks configurados.')).toBeInTheDocument();
+    expect(within(await screen.findByRole('region',{name:'Disponibilidade'})).getByText('Sem checks configurados.')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button',{name:'Atualizar disponibilidade'}));
     await waitFor(()=>expect(requests.length).toBe(2));
     expect(requests.every(r=>!r.method||r.method==='GET')).toBe(true);

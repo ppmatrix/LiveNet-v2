@@ -31,6 +31,10 @@ export function errorMessage(error: unknown): string {
   if (error.code === 'discovery_matches_review') return 'Existem possíveis correspondências. Volte à Descoberta e reveja o candidato antes de confirmar um recurso distinto.';
   if (error.code === 'version_conflict') return 'O recurso foi alterado entretanto. Os seus valores foram mantidos. Cancele para consultar a versão atual antes de voltar a editar.';
   if (error.code === 'resource_archived') return 'Este recurso está arquivado e não pode ser editado.';
+  if (error.code === 'network_link_changed') return 'A ligação mudou entretanto. Consulte as ligações atuais antes de guardar.';
+  if (error.code === 'network_link_scheduled') return 'Já existe uma ligação futura a esta rede.';
+  if (error.code === 'network_link_read_only') return 'A ligação pertence a outra integração.';
+  if (error.code === 'inactive_network_link') return 'O recurso e a rede selecionada têm de estar ativos.';
   if (error.code === 'invalid_ipv4') return 'Indique um endereço IPv4 decimal válido, sem máscara ou porta.';
   if (error.code === 'invalid_namespace') return 'Indique um namespace explícito em minúsculas, sem espaços.';
   if (error.code === 'identifier_conflict') return 'Existe uma associação coincidente. Reveja-a antes de confirmar.';

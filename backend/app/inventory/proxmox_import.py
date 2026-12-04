@@ -7,11 +7,12 @@ from sqlalchemy import and_, func, or_, select, text
 
 from app.audit.service import record_audit_event
 from app.inventory import service
+from app.inventory.network_links import RELATION_WRITE_LOCK
 from app.inventory.models import Resource, ResourceIdentifier, ResourceRelation
 from app.inventory.proxmox import Candidate, CLUSTER_IDENTIFIER, GUEST_TYPES, LXC_IDENTIFIER, NODE_IDENTIFIER, SOURCE, VM_IDENTIFIER
 
 
-APPROVAL_LOCK = 701030118
+
 GUEST_IDENTIFIERS = (VM_IDENTIFIER, LXC_IDENTIFIER)
 
 
@@ -255,7 +256,7 @@ def _approve_topology(session, caller, identity, scope, cluster, topology):
 def approve(session, caller, identity, scope, cluster, selection, topology=None):
     # Revalidate upstream while holding the import lock, so concurrent approvals
     # cannot apply an older view of a VM's node after a newer view.
-    session.execute(text("SELECT pg_catalog.pg_advisory_xact_lock(:key)"), {"key": APPROVAL_LOCK})
+    session.execute(text("SELECT pg_catalog.pg_advisory_xact_lock(:key)"), {"key": RELATION_WRITE_LOCK})
     visible = cluster.candidates() if selection else {}
     outcome = None
     if topology is not None:

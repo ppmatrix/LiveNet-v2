@@ -212,3 +212,27 @@ export async function getInventoryMap(signal?: AbortSignal): Promise<InventoryMa
   });
   return { resources, edges };
 }
+
+export interface NetworkLink { id: string; display_name: string; editable: boolean }
+
+function networkLinks(data: unknown): NetworkLink[] {
+  if (!isRecord(data) || !Array.isArray(data.items)) return invalidResponse();
+  return data.items.map(item => {
+    if (!isRecord(item) || typeof item.id !== 'string' || typeof item.display_name !== 'string' ||
+      typeof item.editable !== 'boolean') return invalidResponse();
+    return { id: item.id, display_name: item.display_name, editable: item.editable };
+  });
+}
+
+function networksPath(resourceId: string) {
+  return '/inventory/resources/' + encodeURIComponent(resourceId) + '/networks';
+}
+
+export async function getResourceNetworks(resourceId: string, signal: AbortSignal) {
+  return networkLinks(await request(networksPath(resourceId), { signal }));
+}
+
+export async function saveResourceNetwork(resourceId: string, networkId: string, previousId?: string) {
+  const body = { network_id: networkId, ...(previousId ? { replace_network_id: previousId } : {}) };
+  return networkLinks(await request(networksPath(resourceId), { method: 'PUT', body, csrf: await getCsrf() }));
+}

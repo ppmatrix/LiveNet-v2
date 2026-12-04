@@ -199,12 +199,15 @@ def errors(error):
 @bp.get('/api/v1/monitoring/resource-availability')
 def resource_availability():
     deps, _, scope = caller()
-    if request.args:
+    if set(request.args)-{'resource_id'} or len(request.args.getlist('resource_id'))>1:
         raise Problem(400, 'invalid_request')
+    resource_id = uuid(request.args['resource_id']) if 'resource_id' in request.args else None
     checks = Check.__table__
     query = select(checks.c.resource_id, func.monitoring.check_view(checks.c.id)).select_from(
         checks.join(Resource, Resource.id == checks.c.resource_id),
     ).where(scope)
+    if resource_id is not None:
+        query = query.where(checks.c.resource_id == resource_id)
     states = {}
     with deps.open_session() as session, session.begin():
         readonly(session)

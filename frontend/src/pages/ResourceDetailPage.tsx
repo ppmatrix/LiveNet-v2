@@ -3,12 +3,15 @@ import { useCallback, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { ApiError, errorMessage, invalidResponse } from '../api/client';
 import { ResourceSshActions } from '../components/ResourceSshActions';
+import { getResourceAvailability, MONITORING_REFRESH_MS } from '../api/monitoring';
 import { getResource } from '../api/inventory';
 import { useRemote } from '../api/useRemote';
 import { ErrorNotice, Loading } from '../components/Feedback';
 import { formatDate, ResourceState } from '../components/ResourceState';
 import { useSession } from '../auth/SessionProvider';
 import { ResourceDiscoverySection } from '../components/ResourceDiscoverySection';
+import { AvailabilityIndicator, availabilityUnconfirmed, resourceAvailability } from '../components/AvailabilityIndicator';
+import { ResourceNetworks } from '../components/ResourceNetworks';
 import { ResourceAvailabilitySection } from '../components/ResourceAvailabilitySection';
 import { ResourceProxmoxSection } from '../components/ResourceProxmoxSection';
 import { ResourceIdentifiersSection } from '../components/ResourceIdentifiersSection';
@@ -46,7 +49,11 @@ function ResourceDetailView({resourceId}:{resourceId:string}) {
   }
   return <>
     <Link className="back-link" to="/inventory">← Voltar ao inventário</Link>
-    <div className="page-heading"><div><p className="eyebrow">DETALHE DO RECURSO</p><h1>{resource?.display_name || 'Recurso'}</h1>
+    <div className="page-heading"><div><p className="eyebrow">DETALHE DO RECURSO</p><div className="resource-title">
+      <h1>{resource?.display_name || 'Recurso'}</h1>
+      {resource && session.user?.roles.includes('monitoring_reader') &&
+        <ResourceHeaderAvailability resourceId={resource.id} />}
+    </div>
       <p className="muted">Identidade e informação administrativa.</p></div>
       {resource && <div className="page-actions"><ResourceState value={resource.administrative_state} />
         {!refreshing && session.user?.roles.includes('inventory_editor') && resource.administrative_state !== 'archived' && !resource.archived_at
@@ -71,6 +78,9 @@ function ResourceDetailView({resourceId}:{resourceId:string}) {
       </dl></section>
       {resource.resource_type === 'virtual_machine' && result.status === 'success' &&
         <ResourceProxmoxSection key={resource.id} resourceId={resource.id} />}
+      {resource.resource_type !== 'network' && <ResourceNetworks resourceId={resource.id}
+        canEdit={!refreshing && resource.administrative_state === 'active' && !resource.archived_at &&
+          (session.user?.roles.includes('inventory_editor') ?? false)} />}
       <ResourceDiscoverySection key={resource.id} resourceId={resource.id}/>
       <ResourceIdentifiersSection key={'identifiers-'+resource.id} resourceId={resource.id}
         archived={resource.administrative_state==='archived'||!!resource.archived_at} resourceRefreshing={refreshing} revision={identifiersRevision} onChanged={identifiersChanged}/>
@@ -83,4 +93,12 @@ function ResourceDetailView({resourceId}:{resourceId:string}) {
     </div>}
     <p className="context-note">O estado administrativo não indica a disponibilidade operacional do recurso.</p>
   </>;
+}
+
+
+function ResourceHeaderAvailability({ resourceId }: { resourceId: string }) {
+  const load = useCallback((signal: AbortSignal) => getResourceAvailability(signal,resourceId), [resourceId]);
+  const { result } = useRemote(load,MONITORING_REFRESH_MS);
+  return <AvailabilityIndicator status={result.status === 'success'
+    ? resourceAvailability(result.data.get(resourceId)) : availabilityUnconfirmed} />;
 }
