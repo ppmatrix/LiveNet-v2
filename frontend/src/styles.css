@@ -226,8 +226,9 @@ pre { margin: 0; padding: 18px; background: #f4f7f3; overflow-x: auto; white-spa
 .inventory-map-node span { color: #5d7075; }
 .inventory-map-node[aria-pressed="true"] { border-color: #17604f; background: #e6f0eb; box-shadow: inset 3px 0 #17604f; }
 .inventory-map-detail { overflow-wrap: anywhere; }
-.inventory-map-availability { margin-top: 20px; padding-top: 16px; border-top: 1px solid #dee6e2; }
-.inventory-map-availability h3 { margin: 0 0 8px; font-size: 1rem; }
+.inventory-map-availability, .inventory-map-ssh { margin-top: 20px; padding-top: 16px; border-top: 1px solid #dee6e2; }
+.inventory-map-availability h3, .inventory-map-ssh h3 { margin: 0 0 8px; font-size: 1rem; }
+.inventory-map-ssh .page-actions { margin: 8px 0; }
 .inventory-map-availability ul { display: grid; gap: 14px; list-style: none; padding: 0; margin: 0; }
 .inventory-map-availability li { padding: 12px; border: 1px solid #dee6e2; border-radius: 6px; }
 .inventory-map-check, .inventory-map-pages { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }

@@ -3,12 +3,14 @@ import { ResourceKind } from '../components/ResourceKind';
 import { useCallback, useId, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { ApiError, errorMessage } from '../api/client';
+import type { Resource } from '../api/contracts';
 import { getInventoryMap, getResource, type InventoryMapData, type MapEdge, type MapRelation, type MapResource } from '../api/inventory';
 import { getChecks, getResourceAvailability, type ResourceAvailability } from '../api/monitoring';
 import { useRemote } from '../api/useRemote';
 import { useSession } from '../auth/SessionProvider';
 import { ErrorNotice, Loading } from '../components/Feedback';
 import { ResourceProxmoxSection } from '../components/ResourceProxmoxSection';
+import { ResourceSshActions } from '../components/ResourceSshActions';
 import { formatDate } from '../components/ResourceState';
 
 function resourceUrl(resource: MapResource) {
@@ -137,7 +139,7 @@ function TreeBranch({ tree, open, onToggle, selectedId, onSelect, availability }
   </li>;
 }
 
-function InventoryTreeMap({ focused }: { focused?: MapResource }) {
+function InventoryTreeMap({ focused }: { focused?: Resource }) {
   const { result, retry } = useRemote(getInventoryMap);
   const { session } = useSession();
   const canMonitor = session.user?.roles.includes('monitoring_reader') ?? false;
@@ -205,20 +207,32 @@ function InventoryTreeMap({ focused }: { focused?: MapResource }) {
         </ul>
       </details>}
     </section>
-    <MapDetail selected={selected} />
+    <MapDetail selected={selected} resource={focused?.id === selected.id ? focused : undefined} />
   </div>;
 }
 
-function MapDetail({ selected }: { selected: MapResource }) {
+function MapDetail({ selected, resource }: { selected: MapResource; resource?: Resource }) {
   const { session } = useSession();
   return <section className="surface detail-panel inventory-map-detail" aria-labelledby="map-selected">
     <h2 id="map-selected" aria-live="polite">{selected.display_name}</h2>
     <p><ResourceKind value={selected.resource_type} /></p>
     <Link className="resource-link" to={resourceUrl(selected)}>Abrir ficha de {selected.display_name}</Link>
+    <MapSshActions key={selected.id} resourceId={selected.id} resource={resource} />
     {selected.resource_type === 'virtual_machine' &&
       <ResourceProxmoxSection key={'proxmox-' + selected.id} resourceId={selected.id} compact />}
     {session.user?.roles.includes('monitoring_reader') && <MapAvailability key={'checks-' + selected.id} resource={selected} />}
   </section>;
+}
+
+function MapSshActions({ resourceId, resource }: { resourceId: string; resource?: Resource }) {
+  const load = useCallback((signal: AbortSignal) =>
+    resource ? Promise.resolve(resource) : getResource(resourceId, signal), [resourceId, resource]);
+  const { result } = useRemote(load);
+  if (result.status !== 'success' || result.data.id !== resourceId || !result.data.ssh_alias) return null;
+  return <div className="inventory-map-ssh">
+    <h3>SSH</h3>
+    <ResourceSshActions alias={result.data.ssh_alias} />
+  </div>;
 }
 
 const freshnessLabels = {

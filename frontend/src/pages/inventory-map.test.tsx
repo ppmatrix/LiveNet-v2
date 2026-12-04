@@ -1,6 +1,6 @@
-import { screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { emptyDiscoveryHistory, failure, json, mockHttp, page, resource, user } from '../test/http';
 import type { InventoryMapData } from '../api/inventory';
 import type { Check, ResourceAvailability } from '../api/monitoring';
@@ -52,9 +52,10 @@ const laboratory: InventoryMapData = {
 };
 
 function setup({ canMonitor = true, readCheck = check, hostsError = false, overview = completeMap,
-  failMetrics = false, nodeStates = [] }: {
+  failMetrics = false, nodeStates = [], resourceDetail }: {
   canMonitor?: boolean; readCheck?: Check; hostsError?: boolean; overview?: InventoryMapData;
   failMetrics?: boolean; nodeStates?: { resource_id: string; state: ResourceAvailability }[];
+  resourceDetail?: (id: string) => Response | Promise<Response> | undefined;
 } = {}) {
   return mockHttp((url, options) => {
     expect(options.method ?? 'GET').toBe('GET');
@@ -64,6 +65,11 @@ function setup({ canMonitor = true, readCheck = check, hostsError = false, overv
     if (url.pathname === inventory) return json(page([eceng]));
     if (url.pathname === '/api/v1/inventory/map') return hostsError
       ? failure(500, 'internal_error') : json(overview);
+    const id = url.pathname.startsWith(inventory + '/') ? url.pathname.slice(inventory.length + 1) : '';
+    if (id && !id.includes('/')) {
+      const detail = resourceDetail?.(id);
+      if (detail) return detail;
+    }
     if (url.pathname === inventory + '/' + cloudflare.id) return json(cloudflare);
     if (url.pathname === inventory + '/' + eceng.id) return json(eceng);
     if (url.pathname === inventory + '/' + host.id) return json({ ...resource, ...(overview.resources.find(item => item.id === host.id) ?? vm) });
@@ -282,6 +288,76 @@ describe('Mapa do Inventário', () => {
     await userEvent.click(within(graph).getByRole('button', { name: /^progbox/ }));
     expect(screen.getByRole('link', { name: 'Abrir ficha de progbox' }))
       .toHaveAttribute('href', '/inventory/' + progbox.id);
+  });
+
+  it('reutiliza a confirmação Windows da ficha e consulta o alias apenas para o nó selecionado', async () => {
+    const preference = 'livenet.windows-ssh-launcher';
+    const platform = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Windows NT 10.0)');
+    const http = setup({ overview: laboratory, canMonitor: false, resourceDetail: id => {
+      if (id === progbox.id) return json({ ...progbox, ssh_alias: 'progbox' });
+      if (id === network.id) return json(network);
+      if (id === tensor.id) return json({ ...tensor, ssh_alias: 'tensor-admin' });
+      if (id === windows.id) return json(windows);
+    } });
+    localStorage.removeItem(preference);
+    try {
+      const interaction = userEvent.setup();
+      renderApp('/inventory/' + progbox.id);
+      expect(await screen.findByRole('button', { name: 'Copiar comando' })).toBeVisible();
+      expect(screen.queryByRole('link', { name: 'Abrir SSH' })).not.toBeInTheDocument();
+      await interaction.click(screen.getByText('Lançador SSH no Windows'));
+      await interaction.click(screen.getByRole('checkbox', { name: 'Já instalei o lançador neste computador.' }));
+      await interaction.click(screen.getByRole('link', { name: /voltar ao inventário/i }));
+      http.mockClear();
+      await interaction.click(screen.getByRole('link', { name: 'Mapa' }));
+      const graph = await screen.findByRole('region', { name: 'Relações do Inventário' });
+      const detailRequests = () => http.mock.calls.map(([url]) => new URL(String(url)).pathname)
+        .filter(path => path.startsWith(inventory + '/') && !path.slice(inventory.length + 1).includes('/'));
+      expect(detailRequests()).toEqual([inventory + '/' + network.id]);
+      await interaction.click(within(graph).getByText('Recursos sem relações no mapa'));
+      await interaction.click(within(graph).getByRole('button', { name: 'progbox' }));
+      const panel = screen.getByRole('region', { name: 'progbox' });
+      await interaction.click(await within(panel).findByRole('button', { name: 'Copiar comando' }));
+      expect(await navigator.clipboard.readText()).toBe('ssh progbox');
+      expect(within(panel).getByRole('link', { name: 'Abrir SSH' })).toHaveAttribute('href', 'livenet-ssh:progbox');
+      expect(detailRequests()).toEqual([inventory + '/' + network.id, inventory + '/' + progbox.id]);
+
+      await interaction.click(within(graph).getByRole('button', { name: 'TensorCore' }));
+      const tensorPanel = screen.getByRole('region', { name: 'TensorCore' });
+      await interaction.click(await within(tensorPanel).findByRole('button', { name: 'Copiar comando' }));
+      expect(await navigator.clipboard.readText()).toBe('ssh tensor-admin');
+      expect(within(tensorPanel).getByRole('link', { name: 'Abrir SSH' })).toHaveAttribute('href', 'livenet-ssh:tensor-admin');
+
+      await interaction.click(within(graph).getByRole('button', { name: 'PC Windows' }));
+      expect(screen.queryByRole('button', { name: 'Copiar comando' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Abrir SSH' })).not.toBeInTheDocument();
+      expect(detailRequests()).toEqual([network, progbox, tensor, windows].map(item => inventory + '/' + item.id));
+    } finally {
+      localStorage.removeItem(preference);
+      platform.mockRestore();
+    }
+  });
+
+  it('descarta uma resposta atrasada quando o recurso selecionado recusa a leitura da ficha', async () => {
+    let finishProgbox!: (response: Response) => void;
+    const pending = new Promise<Response>(resolve => { finishProgbox = resolve; });
+    const http = setup({ overview: laboratory, canMonitor: false, resourceDetail: id => {
+      if (id === progbox.id) return pending;
+      if (id === windows.id) return failure(403, 'forbidden');
+    } });
+    renderApp('/inventory/map');
+    const graph = await screen.findByRole('region', { name: 'Relações do Inventário' });
+    await userEvent.click(within(graph).getByText('Recursos sem relações no mapa'));
+    await userEvent.click(within(graph).getByRole('button', { name: 'progbox' }));
+    const request = http.mock.calls.find(([url]) => new URL(String(url)).pathname === inventory + '/' + progbox.id);
+    expect(request?.[1]?.signal?.aborted).toBe(false);
+    await userEvent.click(within(graph).getByRole('button', { name: 'PC Windows' }));
+    expect(request?.[1]?.signal?.aborted).toBe(true);
+    await act(async () => finishProgbox(json({ ...progbox, ssh_alias: 'progbox' })));
+    const panel = screen.getByRole('region', { name: 'PC Windows' });
+    expect(within(panel).getByRole('link', { name: 'Abrir ficha de PC Windows' })).toBeVisible();
+    expect(within(panel).queryByRole('button', { name: 'Copiar comando' })).not.toBeInTheDocument();
+    expect(within(panel).queryByRole('link', { name: 'Abrir SSH' })).not.toBeInTheDocument();
   });
 
   it('a ligação direta expande da rede até ecEng e volta à visão geral', async () => {
