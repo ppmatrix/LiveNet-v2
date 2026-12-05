@@ -27,27 +27,27 @@ export function LoginPage() {
   return <main className="login-shell">
     <section className="login-intro" aria-label="LiveNet">
       <div className="brand"><span className="brand-mark" aria-hidden="true">L</span>LiveNet<span className="version">v2</span></div>
-      <div><p className="eyebrow">GESTÃO DE INFRAESTRUTURA</p><h1>Conheça a sua<br />infraestrutura.</h1>
-        <p className="intro-copy">Um lugar para consultar e organizar os recursos do seu laboratório.</p></div>
-      <p className="intro-footer">Inventário · Identidade · Contexto</p>
+      <div><p className="eyebrow">INFRASTRUCTURE MANAGEMENT</p><h1>Get to know your<br />infrastructure.</h1>
+        <p className="intro-copy">Browse and organize your homelab resources.</p></div>
+      <p className="intro-footer">Inventory · Identity · Context</p>
     </section>
     <section className="login-panel" aria-labelledby="login-title">
-      <div className="login-card"><p className="eyebrow">ÁREA DE TRABALHO</p><h2 id="login-title">Iniciar sessão</h2>
-        <p className="muted">Utilize a sua conta LiveNet para aceder ao inventário.</p>
-        {session.status === 'loading' ? <Loading label="A verificar a sessão…" /> : <>
+      <div className="login-card"><p className="eyebrow">WORKSPACE</p><h2 id="login-title">Sign in</h2>
+        <p className="muted">Use your LiveNet account to access Inventory.</p>
+        {session.status === 'loading' ? <Loading label="Checking session…" /> : <>
           {session.error && <ErrorNotice message={session.error} retry={session.status === 'error' ? retry : undefined} />}
           <form onSubmit={event => { void submit(event); }}>
-            <label htmlFor="login">Nome de utilizador</label>
+            <label htmlFor="login">Username</label>
             <input id="login" name="login" autoComplete="username" required maxLength={128}
               value={identifier} onChange={event => setIdentifier(event.target.value)} disabled={pending} autoCapitalize="none" spellCheck={false} />
-            <label htmlFor="password">Palavra-passe</label>
+            <label htmlFor="password">Password</label>
             <input id="password" name="password" type="password" autoComplete="current-password" required maxLength={1024}
               value={password} onChange={event => setPassword(event.target.value)} disabled={pending} />
             <button className="button" type="submit" disabled={pending || !identifier.trim() || !password}>
-              {pending ? 'A iniciar sessão…' : 'Entrar'}</button>
+              {pending ? 'Signing in…' : 'Sign in'}</button>
           </form>
         </>}
-        <p className="login-note">O acesso está sujeito às permissões da sua conta.</p>
+        <p className="login-note">Your account permissions determine what you can access.</p>
       </div>
     </section>
   </main>;

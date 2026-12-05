@@ -51,7 +51,7 @@ function setup({ connected=false, editor=true, monitoring=true }={}) {
 }
 
 async function panel() {
-  return within(await screen.findByRole('region',{name:'Redes'}));
+  return within(await screen.findByRole('region',{name:'Networks'}));
 }
 
 describe('Ligações à rede e disponibilidade na ficha',()=>{
@@ -59,40 +59,40 @@ describe('Ligações à rede e disponibilidade na ficha',()=>{
     const writes=setup();
     renderApp('/inventory/'+tensor.id);
     const section=await panel();
-    await userEvent.click(await section.findByRole('button',{name:'Ligar a rede'}));
-    await userEvent.selectOptions(await section.findByLabelText('Rede existente'),await section.findByRole('option',{name:'ppmatrix'}));
-    await userEvent.click(section.getByRole('button',{name:'Guardar ligação'}));
+    await userEvent.click(await section.findByRole('button',{name:'Link to a network'}));
+    await userEvent.selectOptions(await section.findByLabelText('Existing network'),await section.findByRole('option',{name:'ppmatrix'}));
+    await userEvent.click(section.getByRole('button',{name:'Save network link'}));
     expect(await section.findByRole('link',{name:'ppmatrix'})).toHaveAttribute('href','/inventory/'+lan.id);
     expect(writes).toEqual([{network_id:lan.id}]);
 
     const title=(await screen.findByRole('heading',{name:'TensorCore',level:1})).closest('.resource-title')!;
-    expect(await within(title as HTMLElement).findByText('Sem checks configurados.')).toHaveAttribute('data-tone','neutral');
-    await userEvent.click(screen.getByRole('link',{name:/Voltar ao inventário/}));
-    await userEvent.click(screen.getByRole('link',{name:'Mapa'}));
-    const lanBranch=within(await screen.findByRole('list',{name:'Relações de ppmatrix'}));
+    expect(await within(title as HTMLElement).findByText('No checks configured.')).toHaveAttribute('data-tone','neutral');
+    await userEvent.click(screen.getByRole('link',{name:/Back to Inventory/}));
+    await userEvent.click(screen.getByRole('link',{name:'Map'}));
+    const lanBranch=within(await screen.findByRole('list',{name:'Relationships for ppmatrix'}));
     const node=lanBranch.getByRole('button',{name:'TensorCore'});
     const clusterNode=lanBranch.getByRole('button',{name:'Proxmox'});
     expect(node.closest('li')?.parentElement).toBe(clusterNode.closest('li')?.parentElement);
-    expect(within(node).getByText('Ligado à rede')).toBeVisible();
-    expect(await within(node).findByText('Sem checks configurados.')).toHaveAttribute('data-tone','neutral');
+    expect(within(node).getByText('Connected to network')).toBeVisible();
+    expect(await within(node).findByText('No checks configured.')).toHaveAttribute('data-tone','neutral');
 
-    await userEvent.click(lanBranch.getByRole('button',{name:'Expandir Proxmox'}));
+    await userEvent.click(lanBranch.getByRole('button',{name:'Expand Proxmox'}));
     const ecengNode=lanBranch.getByRole('button',{name:'ecEng'});
-    expect(await within(ecengNode).findByText('Disponível')).toHaveAttribute('data-tone','up');
+    expect(await within(ecengNode).findByText('Available')).toHaveAttribute('data-tone','up');
     await userEvent.click(ecengNode);
-    await userEvent.click(screen.getByRole('link',{name:'Abrir ficha de ecEng'}));
+    await userEvent.click(screen.getByRole('link',{name:'Open details for ecEng'}));
     const ecengTitle=(await screen.findByRole('heading',{name:'ecEng',level:1})).closest('.resource-title')!;
-    expect(await within(ecengTitle as HTMLElement).findByText('Disponível')).toHaveAttribute('data-tone','up');
+    expect(await within(ecengTitle as HTMLElement).findByText('Available')).toHaveAttribute('data-tone','up');
   });
 
   it('envia a ligação anterior ao trocar de rede e apresenta o vínculo guardado',async()=>{
     const writes=setup({connected:true});
     renderApp('/inventory/'+tensor.id);
     const section=await panel();
-    await userEvent.click(await section.findByRole('button',{name:'Alterar ligação a ppmatrix'}));
-    await userEvent.selectOptions(await section.findByLabelText('Rede existente'),
+    await userEvent.click(await section.findByRole('button',{name:'Change link to ppmatrix'}));
+    await userEvent.selectOptions(await section.findByLabelText('Existing network'),
       await section.findByRole('option',{name:'Rede de gestão'}));
-    await userEvent.click(section.getByRole('button',{name:'Guardar ligação'}));
+    await userEvent.click(section.getByRole('button',{name:'Save network link'}));
     expect(await section.findByRole('link',{name:'Rede de gestão'})).toBeVisible();
     expect(section.queryByRole('link',{name:'ppmatrix'})).not.toBeInTheDocument();
     expect(writes).toEqual([{network_id:otherLan.id,replace_network_id:lan.id}]);
@@ -103,7 +103,7 @@ describe('Ligações à rede e disponibilidade na ficha',()=>{
     renderApp('/inventory/'+tensor.id);
     const section=await panel();
     expect(await section.findByRole('link',{name:'ppmatrix'})).toBeVisible();
-    expect(section.queryByRole('button',{name:'Ligar a rede'})).not.toBeInTheDocument();
+    expect(section.queryByRole('button',{name:'Link to a network'})).not.toBeInTheDocument();
     expect(section.queryByRole('button',{name:/Alterar ligação/})).not.toBeInTheDocument();
     expect(document.querySelector('.resource-title .availability-indicator')).toBeNull();
   });

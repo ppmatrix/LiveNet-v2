@@ -7,7 +7,9 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.audit.service import record_audit_event
+from app.inventory.images import IMAGE_ATTRIBUTE
 from app.inventory.models import Resource, ResourceRelation
+from app.inventory.schemas import LINK_ATTRIBUTE
 
 
 class ResourceConflict(Exception):
@@ -58,6 +60,7 @@ def inventory_map(session, scope):
     visible = _scoped_query(scope).with_only_columns(
         Resource.id, Resource.display_name, Resource.resource_type,
         Resource.attributes["manual_power"].as_string().label("manual_power"),
+        Resource.attributes.has_key(IMAGE_ATTRIBUTE).label("has_image"),
     ).cte("map_resources")
     relation = ResourceRelation
     links = (
@@ -71,15 +74,17 @@ def inventory_map(session, scope):
         .subquery()
     )
     rows = session.execute(
-        select(visible.c.id, visible.c.display_name, visible.c.resource_type, visible.c.manual_power,
+        select(visible.c.id, visible.c.display_name, visible.c.resource_type, visible.c.manual_power, visible.c.has_image,
                links.c.target_resource_id, links.c.target_type, links.c.relation_type)
         .outerjoin(links, links.c.source_resource_id == visible.c.id)
         .order_by(visible.c.display_name, visible.c.id, links.c.target_resource_id, links.c.relation_type)
     )
     resources, edges = {}, {}
-    for resource_id, name, resource_type, manual_power, target_id, target_type, kind in rows:
+    for resource_id, name, resource_type, manual_power, has_image, target_id, target_type, kind in rows:
         source = str(resource_id)
         resources[source] = dict(id=source, display_name=name, resource_type=resource_type, manual_power=manual_power)
+        if has_image:
+            resources[source]["has_image"] = True
         if target_id is None:
             continue
         target = str(target_id)
@@ -155,7 +160,7 @@ def update_resource(session, scope, resource_id, data, identity):
     changed_details = []
     for key, value in data.get("attributes", {}).items():
         if attributes.get(key) != value:
-            changed_details.append(key)
+            changed_details.append({IMAGE_ATTRIBUTE: "image", LINK_ATTRIBUTE: "link"}.get(key, key))
         if value is None:
             attributes.pop(key, None)
         else:

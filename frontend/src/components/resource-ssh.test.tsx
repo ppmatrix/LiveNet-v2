@@ -20,18 +20,18 @@ describe('Ações SSH na ficha', () => {
     windows();
     const interaction = userEvent.setup();
     const view = render(<ResourceSshActions alias="pve02_Admin.lan" />);
-    expect(screen.queryByRole('link', { name: 'Abrir SSH' })).not.toBeInTheDocument();
-    await interaction.click(screen.getByRole('button', { name: 'Copiar comando' }));
+    expect(screen.queryByRole('link', { name: 'Open SSH' })).not.toBeInTheDocument();
+    await interaction.click(screen.getByRole('button', { name: 'Copy command' }));
     expect(await navigator.clipboard.readText()).toBe('ssh pve02_Admin.lan');
-    await interaction.click(screen.getByText('Lançador SSH no Windows'));
-    await interaction.click(screen.getByRole('checkbox', { name: 'Já instalei o lançador neste computador.' }));
-    expect(screen.getByRole('link', { name: 'Abrir SSH' })).toHaveAttribute('href', 'livenet-ssh:pve02_Admin.lan');
+    await interaction.click(screen.getByText('Windows SSH launcher'));
+    await interaction.click(screen.getByRole('checkbox', { name: 'I have installed the launcher on this computer.' }));
+    expect(screen.getByRole('link', { name: 'Open SSH' })).toHaveAttribute('href', 'livenet-ssh:pve02_Admin.lan');
     view.unmount();
     render(<ResourceSshActions alias="new-host" />);
-    expect(screen.getByRole('link', { name: 'Abrir SSH' })).toHaveAttribute('href', 'livenet-ssh:new-host');
-    await interaction.click(screen.getByText('Lançador SSH no Windows'));
-    await interaction.click(screen.getByRole('checkbox', { name: 'Já instalei o lançador neste computador.' }));
-    expect(screen.queryByRole('link', { name: 'Abrir SSH' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open SSH' })).toHaveAttribute('href', 'livenet-ssh:new-host');
+    await interaction.click(screen.getByText('Windows SSH launcher'));
+    await interaction.click(screen.getByRole('checkbox', { name: 'I have installed the launcher on this computer.' }));
+    expect(screen.queryByRole('link', { name: 'Open SSH' })).not.toBeInTheDocument();
     expect(localStorage.getItem(preference)).toBeNull();
   });
 
@@ -39,8 +39,8 @@ describe('Ações SSH na ficha', () => {
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (X11; Linux x86_64)');
     localStorage.setItem(preference, 'enabled');
     render(<ResourceSshActions alias="pve02" />);
-    expect(screen.getByRole('button', { name: 'Copiar comando' })).toBeVisible();
-    expect(screen.queryByRole('link', { name: 'Abrir SSH' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy command' })).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'Open SSH' })).not.toBeInTheDocument();
   });
 
   it.each(['-F', 'pve02 -v', 'pve02%20-F', 'pve02;id', 'ssh://pve02', 'user@pve02', 'pve02\n'])(
@@ -49,9 +49,9 @@ describe('Ações SSH na ficha', () => {
       windows();
       localStorage.setItem(preference, 'enabled');
       render(<ResourceSshActions alias={alias} />);
-      expect(screen.getByText('Alias por rever.')).toBeVisible();
-      expect(screen.queryByRole('link', { name: 'Abrir SSH' })).not.toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Copiar comando' })).not.toBeInTheDocument();
+      expect(screen.getByText('Check the SSH alias.')).toBeVisible();
+      expect(screen.queryByRole('link', { name: 'Open SSH' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Copy command' })).not.toBeInTheDocument();
     },
   );
 });

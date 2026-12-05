@@ -41,19 +41,19 @@ describe('Alertas e Eventos', () => {
   it('separa indisponibilidade de falta de dados e liga ao recurso', async () => {
     http(() => json(data));
     renderApp('/alerts');
-    expect(await screen.findByRole('link', { name: 'Alertas e Eventos' })).toHaveAttribute('href', '/alerts');
-    expect(await screen.findByText('1 indisponível · 2 sem observação válida ou recente')).toBeInTheDocument();
-    const problems = within(screen.getByRole('table', { name: 'Problemas atuais' }));
-    expect(problems.getByText('Indisponível')).toBeInTheDocument();
-    expect(problems.getByText('Sem observação recente')).toBeInTheDocument();
-    expect(problems.getByText('Ainda sem resultados')).toBeInTheDocument();
-    const history = within(screen.getByRole('table', { name: 'Histórico de eventos' }));
+    expect(await screen.findByRole('link', { name: 'Alerts and Events' })).toHaveAttribute('href', '/alerts');
+    expect(await screen.findByText('1 unavailable · 2 without a recent, valid observation')).toBeInTheDocument();
+    const problems = within(screen.getByRole('table', { name: 'Current issues' }));
+    expect(problems.getByText('Unavailable', { selector: 'span' })).toBeInTheDocument();
+    expect(problems.getByText('No recent observation')).toBeInTheDocument();
+    expect(problems.getByText('No results yet')).toBeInTheDocument();
+    const history = within(screen.getByRole('table', { name: 'Event history' }));
     expect(history.getAllByRole('row').slice(1).map(row => within(row).getAllByRole('cell')[1]?.textContent))
-      .toEqual(['Recuperação', 'Indisponibilidade']);
-    const link = within(history.getByRole('row', { name: /Recuperação/ })).getByRole('link', { name: resource.display_name });
+      .toEqual(['Recovery', 'Outage']);
+    const link = within(history.getByRole('row', { name: /Recovery/ })).getByRole('link', { name: resource.display_name });
     expect(link).toHaveAttribute('href', '/inventory/' + resource.id + '#disponibilidade');
     await userEvent.click(link);
-    expect(await screen.findByRole('region', { name: 'Disponibilidade' })).toHaveAttribute('id', 'disponibilidade');
+    expect(await screen.findByRole('region', { name: 'Availability' })).toHaveAttribute('id', 'disponibilidade');
   });
 
   it('aplica filtros de recurso, tipo e período com o último dia incluído', async () => {
@@ -64,12 +64,12 @@ describe('Alertas e Eventos', () => {
     });
     renderApp('/alerts');
     await screen.findByRole('option', { name: resource.display_name });
-    await userEvent.selectOptions(screen.getByLabelText('Recurso'), resource.id);
-    await userEvent.selectOptions(screen.getByLabelText('Tipo de evento'), 'recovery');
-    fireEvent.change(screen.getByLabelText('De (UTC)'), { target: { value: '2026-11-25' } });
-    fireEvent.change(screen.getByLabelText('Até (UTC)'), { target: { value: '2026-11-26' } });
-    await userEvent.click(screen.getByRole('button', { name: 'Aplicar filtros' }));
-    expect(await screen.findByText('Sem eventos para os filtros selecionados.')).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText('Resource'), resource.id);
+    await userEvent.selectOptions(screen.getByLabelText('Event type'), 'recovery');
+    fireEvent.change(screen.getByLabelText('From (UTC)'), { target: { value: '2026-11-25' } });
+    fireEvent.change(screen.getByLabelText('To (UTC)'), { target: { value: '2026-11-26' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Apply filters' }));
+    expect(await screen.findByText('No events match these filters.')).toBeInTheDocument();
     expect(Object.fromEntries(requests.at(-1) ?? [])).toEqual({
       page:'1', per_page:'20', resource_id:resource.id, kind:'recovery',
       from:'2026-11-25T00:00:00Z', to:'2026-11-27T00:00:00.000Z',
@@ -93,8 +93,8 @@ describe('Alertas e Eventos', () => {
     await tick(15_000);
     expect(screen.getByRole('alert')).toBeInTheDocument();
     await tick(15_000);
-    expect(screen.getByText('Worker parado.')).toBeInTheDocument();
-    expect(screen.getByText('Sem problemas registados para os recursos selecionados.')).toBeInTheDocument();
+    expect(screen.getByText('Worker stopped.')).toBeInTheDocument();
+    expect(screen.getByText('No issues recorded for the selected resources.')).toBeInTheDocument();
     expect(reads).toBe(3);
     view.unmount();
     await tick(15_000);

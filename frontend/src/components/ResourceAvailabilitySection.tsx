@@ -10,16 +10,16 @@ import type { Identifier } from '../api/identifiers';
 import { ResourceIdentifiersSection } from './ResourceIdentifiersSection';
 import { ErrorNotice,Loading } from './Feedback';
 import { formatDate } from './ResourceState';
-import { AvailabilityIndicator, availabilityUnconfirmed, checkAvailability, noChecks } from './AvailabilityIndicator';
+import { AvailabilityIndicator, availabilityUnconfirmed, checkAvailability, freshnessLabels, noChecks } from './AvailabilityIndicator';
 
 const defaults = { identifier_id:'',port:'22',interval_seconds:'60',timeout_ms:'3000' };
 
-const cause:Record<string,string>={connected:'Ligação estabelecida',refused:'Ligação recusada',timeout:'Timeout',network_error:'Erro de rede',local_error:'Erro local',unclassified_error:'Erro não classificado'};
-const condition:Record<string,string>={ready:'Pronto',disabled:'Desabilitado',
-  blocked_target:'Bloqueado: associação IPv4 indisponível',
-  blocked_resource:'Bloqueado: recurso inativo ou a aguardar reativação do check',
-  blocked_controller:'Bloqueado: controlador sem prontidão confirmada'};
-const waitingStatus = { label:'A aguardar primeira execução',tone:'neutral' as const };
+const cause:Record<string,string>={connected:'Connection established',refused:'Connection refused',timeout:'Timeout',network_error:'Network error',local_error:'Local error',unclassified_error:'Unclassified error'};
+const condition:Record<string,string>={ready:'Ready',disabled:'Disabled',
+  blocked_target:'Blocked · IPv4 association unavailable',
+  blocked_resource:'Blocked · Resource inactive or check pending reactivation',
+  blocked_controller:'Blocked · Controller readiness unconfirmed'};
+const waitingStatus = { label:'Waiting for the first check',tone:'neutral' as const };
 
 function awaitingFirstResult(check:Check, service:CheckPage['service']) {
   return check.enabled && check.operational_condition==='ready' && !check.last_result &&
@@ -32,8 +32,8 @@ function pollUntilFirstResult(data:CheckPage) {
 
 function operationalMessage(check:Check, service:CheckPage['service']) {
   if (check.operational_condition==='blocked_controller') {
-    if (service.network_paused) return 'Bloqueado: operações de rede pausadas pelo controlador.';
-    if (service.state==='inactive') return 'Bloqueado: o worker Monitoring está parado ou sem liderança.';
+    if (service.network_paused) return 'Blocked · The controller has paused network operations.';
+    if (service.state==='inactive') return 'Blocked · The Monitoring worker is stopped or has no leader.';
   }
   return condition[check.operational_condition];
 }
@@ -101,10 +101,10 @@ function Availability({resourceId,archived,resourceRefreshing=false,editor,opera
   const currentTarget=observed&&observed.identifier===chosenId&&observed.port===port?observed.authorization:null;
   const targetState=currentTarget?.state;
   const restriction=currentTarget?.reason;
-  const scopeMessage=restriction==='port'?'Esta porta TCP está fora do âmbito de Monitoring do controlador.'
-    :restriction==='network'?'Este IPv4 está fora do âmbito de Monitoring do controlador.'
-    :restriction==='namespace'?'O controlador não tem âmbito de Monitoring para este namespace.'
-    :'Este IPv4 ou porta está fora do âmbito de Monitoring do controlador.';
+  const scopeMessage=restriction==='port'?'This TCP port is outside the controller’s Monitoring scope.'
+    :restriction==='network'?'This IPv4 address is outside the controller’s Monitoring scope.'
+    :restriction==='namespace'?'The controller has no Monitoring scope for this namespace.'
+    :'This IP address or port is outside the controller’s Monitoring scope.';
   const locked=pending||uncertain||resourceRefreshing||archived||result.status!=='success';
   const canSave=!locked&&!!chosen&&validPort&&validTiming&&!!targetState&&targetState!=='outside_scope';
   const canActivate=canSave&&(targetState==='authorized'||targetState==='authorization_required')&&!data?.service.network_paused;
@@ -132,7 +132,7 @@ function Availability({resourceId,archived,resourceRefreshing=false,editor,opera
     try{
       if(action==='add'){
         const stored=await addCheck(resourceId,{...configuration,activate});
-        setNotice(stored.enabled?'Check habilitado.':'Check guardado desabilitado.');
+        setNotice(stored.enabled?'Check enabled.':'Check saved as disabled.');
         setPage(1);
       }else{
         await command(resourceId,action,action==='patch'?configuration:{},check??undefined);
@@ -166,80 +166,80 @@ function Availability({resourceId,archived,resourceRefreshing=false,editor,opera
       setPage(1);setSnapshot(fresh);
       if(editing)setEditing(await getCheck(resourceId,editing.id));
       setUncertain(false);retry();target.retry();
-      setError(null);setNotice('Estado atualizado. Consulte os checks antes de repetir.');
+      setError(null);setNotice('Status refreshed. Review the checks before trying again.');
     }catch(e){setError(errorMessage(e));}finally{busy.current=false;setPending(false);}
   }
   return <section ref={section} id="disponibilidade" className="surface detail-panel attributes-panel" aria-labelledby="availability-title">
-    <h2 id="availability-title">Disponibilidade</h2><p>TCP confirma apenas a disponibilidade da porta, sem comprovar a identidade do equipamento. Autorizar o destino ou guardar desabilitado não inicia checks.</p>
-    {result.status==='loading'&&<Loading label="A carregar disponibilidade…"/>}
+    <h2 id="availability-title">Availability</h2><p>TCP checks confirm port availability only. Checks run after you enable them.</p>
+    {result.status==='loading'&&<Loading label="Loading availability…"/>}
     {result.status==='error'&&<ErrorNotice message={errorMessage(result.error)} retry={retry}/>}
-    {data&&<div role="status" aria-label="Serviço Monitoring">
-      {data.service.state==='inactive'?<p>Serviço Monitoring globalmente inativo. Habilitar um check apenas guarda a configuração; não inicia o serviço.</p>
-        :data.service.state==='leader_present'?<p>Liderança Monitoring observada. O estado de cada check indica a sua disponibilidade operacional.</p>
-        :<p>Estado global do serviço Monitoring desconhecido.</p>}
-      {data.service.network_paused&&<p>Operações de rede pausadas pelo controlador comum.</p>}
-      {data.service.observed_at&&<p>Estado do serviço observado em {formatDate(data.service.observed_at)}.</p>}
-      {result.status!=='success'&&<p>Última leitura disponível; o estado atual do serviço não foi confirmado.</p>}
-      <button type="button" className="button button-secondary" disabled={pending||result.status==='loading'} onClick={retry}>Atualizar disponibilidade</button>
+    {data&&<div role="status" aria-label="Monitoring service">
+      {data.service.state==='inactive'?<p>The Monitoring service is inactive. Enabling a check saves its configuration. Start the service to run the check.</p>
+        :data.service.state==='leader_present'?<p>Monitoring has an active leader. Each check shows its current status.</p>
+        :<p>Overall Monitoring status is unknown.</p>}
+      {data.service.network_paused&&<p>The shared controller has paused network operations.</p>}
+      {data.service.observed_at&&<p>Service status observed at {formatDate(data.service.observed_at)}.</p>}
+      {result.status!=='success'&&<p>Showing the last reading. Current service status is unconfirmed.</p>}
+      <button type="button" className="button button-secondary" disabled={pending||result.status==='loading'} onClick={retry}>Refresh availability</button>
     </div>}
     {data&&<>{!data.items.length?<p><AvailabilityIndicator status={result.status === 'success' ? noChecks : availabilityUnconfirmed} /></p>:data.items.map(c=><article key={c.id} aria-label={'Check '+c.ipv4+':'+c.port}>
       <h3>{c.ipv4}:{c.port} · {c.namespace}</h3>
       <div aria-live="polite">
         <AvailabilityIndicator status={result.status==='success'&&awaitingFirstResult(c,data.service)
           ?waitingStatus:checkAvailability(c,result.status==='success')} />
-        <p>Intervalo {c.interval_seconds} s · Timeout {c.timeout_ms} ms · {operationalMessage(c,data.service)}</p>
+        <p>Interval {c.interval_seconds} s · Timeout {c.timeout_ms} ms · {operationalMessage(c,data.service)}</p>
       </div>
-      <p>Estado confirmado: {c.confirmed_state.toUpperCase()} · Estado efetivo: {c.operational_condition==='disabled'?'Desabilitado':c.operational_condition.startsWith('blocked_')?'Bloqueado':c.freshness==='stale'?'STALE':c.freshness==='clock_uncertain'?'UNKNOWN (relógio incerto)':c.confirmed_state.toUpperCase()}</p>
-      <p>Freshness: {c.freshness} · Última verificação: {formatDate(typeof c.last_result?.completed_at==='string'?c.last_result.completed_at:null)} · Última observação válida: {formatDate(c.last_observation_at)} · Última causa: {cause[String(c.last_result?.technical_code)]??'Sem observação'}</p>
+      <p>Confirmed status: {c.confirmed_state.toUpperCase()} · Effective status: {c.operational_condition==='disabled'?'Disabled':c.operational_condition.startsWith('blocked_')?'Blocked':c.freshness==='stale'?'STALE':c.freshness==='clock_uncertain'?'Unknown (clock unconfirmed)':c.confirmed_state.toUpperCase()}</p>
+      <p>Freshness: {freshnessLabels[c.freshness]} · Last check: {formatDate(typeof c.last_result?.completed_at==='string'?c.last_result.completed_at:null)} · Last valid observation: {formatDate(c.last_observation_at)} · Last result reason: {cause[String(c.last_result?.technical_code)]??'No observation'}</p>
       <div className="page-actions">
-        <button type="button" className="button button-secondary" onClick={()=>setHistory(c)}>Histórico {c.ipv4}:{c.port}</button>
-        {editor&&!archived&&!c.enabled&&<button type="button" className="button button-secondary" disabled={locked} onClick={()=>edit(c)}>Editar {c.ipv4}:{c.port}</button>}
-        {operator&&!archived&&<button type="button" className="button" disabled={locked} onClick={()=>void mutate(c.enabled?'disable':'enable',c)}>{c.enabled?'Desabilitar':'Habilitar'} {c.ipv4}:{c.port}</button>}
+        <button type="button" className="button button-secondary" onClick={()=>setHistory(c)}>History {c.ipv4}:{c.port}</button>
+        {editor&&!archived&&!c.enabled&&<button type="button" className="button button-secondary" disabled={locked} onClick={()=>edit(c)}>Edit {c.ipv4}:{c.port}</button>}
+        {operator&&!archived&&<button type="button" className="button" disabled={locked} onClick={()=>void mutate(c.enabled?'disable':'enable',c)}>{c.enabled?'Disable':'Enable'} {c.ipv4}:{c.port}</button>}
       </div>
-    </article>)}<div className="pagination"><p>Página {data.page} · {data.total} checks</p><button type="button" disabled={pending||page<=1} onClick={()=>setPage(page-1)}>Checks anteriores</button><button type="button" disabled={pending||page*data.per_page>=data.total} onClick={()=>setPage(page+1)}>Checks seguintes</button></div></>}
+    </article>)}<div className="pagination"><p>Page {data.page} · {data.total} checks</p><button type="button" disabled={pending||page<=1} onClick={()=>setPage(page-1)}>Previous checks</button><button type="button" disabled={pending||page*data.per_page>=data.total} onClick={()=>setPage(page+1)}>Next checks</button></div></>}
     {notice&&<p role="status">{notice}</p>}
     {error&&<ErrorNotice message={error}/>}
-    {uncertain&&<><p role="status">Consulte o estado atual antes de qualquer nova ação. Nenhuma escrita será repetida automaticamente.</p><button type="button" disabled={pending} onClick={()=>void review()}>Consultar disponibilidade atual</button></>}
+    {uncertain&&<><p role="status">Review the current status before trying again.</p><button type="button" disabled={pending} onClick={()=>void review()}>Check current availability</button></>}
     {editor&&!archived&&!denied&&!formOpen&&
-      <button type="button" className="button" disabled={locked} onClick={()=>setFormOpen(true)}>Adicionar check TCP</button>}
+      <button type="button" className="button" disabled={locked} onClick={()=>setFormOpen(true)}>Add TCP check</button>}
     {operator&&!editor&&!archived&&!denied&&!formOpen&&
       <button type="button" className="button button-secondary" disabled={locked}
-        onClick={()=>setFormOpen(true)}>Autorizar um destino TCP</button>}
+        onClick={()=>setFormOpen(true)}>Authorize a TCP target</button>}
     {formOpen&&!archived&&!denied&&<div role="group" aria-labelledby="check-form-title">
-      <h3 id="check-form-title">{!editor?'Autorizar destino TCP':editing?'Editar check desabilitado':'Novo check TCP'}</h3>
-      {addresses.result.status==='loading'&&<Loading label="A consultar os IPv4 ativos…"/>}
+      <h3 id="check-form-title">{!editor?'Authorize TCP target':editing?'Edit disabled check':'New TCP check'}</h3>
+      {addresses.result.status==='loading'&&<Loading label="Loading active IPv4 addresses…"/>}
       {addresses.result.status==='error'&&<ErrorNotice message={errorMessage(addresses.result.error)} retry={addresses.retry}/>}
       {addresses.result.status==='success'&&!identifiers.length&&
         <ResourceIdentifiersSection resourceId={resourceId} archived={archived} resourceRefreshing={locked}
           inline onChanged={identifiersChanged} />}
-      <label htmlFor="monitor-identifier">Associação IPv4</label>
+      <label htmlFor="monitor-identifier">IPv4 association</label>
       <select id="monitor-identifier" value={chosen?.id??''} disabled={locked||!identifiers.length}
         onChange={event=>setDraft({...draft,identifier_id:event.target.value})}>
-        <option value="">Selecione um IPv4 ativo</option>
+        <option value="">Select an active IPv4 address</option>
         {identifiers.map(i=><option key={i.id} value={i.id}>{i.normalized_value} · {i.namespace}</option>)}
       </select>
-      <label htmlFor="monitor-port">Porta TCP</label>
+      <label htmlFor="monitor-port">TCP port</label>
       <input id="monitor-port" type="number" required min={1} max={65535}
         value={draft.port} disabled={locked} onChange={event=>setDraft({...draft,port:event.target.value})}/>
       {chosen&&validPort&&<div>
-        <p>Destino TCP <strong>{chosen.normalized_value}:{port}</strong></p>
-        {!targetState && target.result.status!=='error'&&<p role="status">A verificar o âmbito de Monitoring…</p>}
+        <p>TCP target <strong>{chosen.normalized_value}:{port}</strong></p>
+        {!targetState && target.result.status!=='error'&&<p role="status">Checking Monitoring scope…</p>}
         {target.result.status==='error'&&<ErrorNotice message={errorMessage(target.result.error)} retry={target.retry}/>}
         {targetState==='outside_scope'&&<p>{scopeMessage}</p>}
-        {targetState==='paused'&&<p>Operações de rede pausadas. É possível guardar desabilitado.</p>}
-        {targetState==='unavailable'&&<p>A autorização pelo portal requer o perfil de Monitoring instalado.</p>}
-        {targetState==='authorization_required'&&!operator&&<p>Para habilitar, peça a um operador de Monitoring que autorize o destino.</p>}
-        {targetState==='authorized'&&<p role="status">Destino autorizado.</p>}
+        {targetState==='paused'&&<p>Network operations are paused. You can save the check as disabled.</p>}
+        {targetState==='unavailable'&&<p>Install the Monitoring profile to authorize targets through the portal.</p>}
+        {targetState==='authorization_required'&&!operator&&<p>Ask a Monitoring operator to authorize the target before enabling the check.</p>}
+        {targetState==='authorized'&&<p role="status">Target authorized.</p>}
         {targetState==='authorization_required'&&operator&&(editing||!editor)&&
           <button type="button" className="button button-secondary" disabled={locked}
-            onClick={()=>void authorize()}>Autorizar {chosen.normalized_value}:{port}</button>}
+            onClick={()=>void authorize()}>Authorize {chosen.normalized_value}:{port}</button>}
         {admin&&<Link className="resource-link" to={'/admin?namespace='+encodeURIComponent(chosen.namespace??'')+'#monitoring-scope'}>
-          Âmbito de Monitoring por rede e portas
+          Monitoring scope by network and port
         </Link>}
       </div>}
       {editor&&<details>
-        <summary>Opções avançadas</summary>
-        <label htmlFor="monitor-interval_seconds">Intervalo (s)</label>
+        <summary>Advanced options</summary>
+        <label htmlFor="monitor-interval_seconds">Interval (s)</label>
         <input id="monitor-interval_seconds" type="number" min={30} max={2147483647}
           value={draft.interval_seconds} disabled={locked}
           onChange={event=>setDraft({...draft,interval_seconds:event.target.value})}/>
@@ -250,10 +250,10 @@ function Availability({resourceId,archived,resourceRefreshing=false,editor,opera
       </details>}
       <div className="page-actions">
         {editor&&<button type="button" className="button button-secondary" disabled={!canSave}
-          onClick={()=>void mutate(editing?'patch':'add')}>{editing?'Guardar configuração':'Guardar desabilitado'}</button>}
+          onClick={()=>void mutate(editing?'patch':'add')}>{editing?'Save configuration':'Save as disabled'}</button>}
         {editor&&operator&&!editing&&<button type="button" className="button" disabled={!canActivate}
-          onClick={()=>void mutate('add',null,true)}>Adicionar e ativar</button>}
-        <button type="button" className="button button-secondary" disabled={pending} onClick={closeForm}>Cancelar</button>
+          onClick={()=>void mutate('add',null,true)}>Add and enable</button>}
+        <button type="button" className="button button-secondary" disabled={pending} onClick={closeForm}>Cancel</button>
       </div>
     </div>}
     {history&&!denied&&<History key={history.id} resourceId={resourceId} check={history}/>}
@@ -263,10 +263,10 @@ function Availability({resourceId,archived,resourceRefreshing=false,editor,opera
 function History({resourceId,check}:{resourceId:string;check:Check}){
   const [kind,setKind]=useState<'results'|'transitions'>('results');const [page,setPage]=useState(1);
   const load=useCallback((signal:AbortSignal)=>getHistory(resourceId,check.id,kind,page,signal),[resourceId,check.id,kind,page]);const {result,retry}=useRemote(load);
-  return <section aria-label="Histórico de disponibilidade"><h3>Histórico {check.ipv4}:{check.port}</h3><p>Inclui configurações anteriores, identificadas pela revisão.</p>
-    <button type="button" onClick={()=>{setKind('results');setPage(1);}}>Resultados técnicos</button><button type="button" onClick={()=>{setKind('transitions');setPage(1);}}>Transições</button>
+  return <section aria-label="Availability history"><h3>History {check.ipv4}:{check.port}</h3><p>Previous configurations are listed by revision.</p>
+    <button type="button" onClick={()=>{setKind('results');setPage(1);}}>Technical results</button><button type="button" onClick={()=>{setKind('transitions');setPage(1);}}>Transitions</button>
     {result.status==='loading'&&<Loading/>}{result.status==='error'&&<ErrorNotice message={errorMessage(result.error)} retry={retry}/>}
-    {result.status==='success'&&<><ul>{result.data.items.map(row=><li key={String(row.id)}>{formatDate(String(row.completed_at??row.occurred_at))} · Revisão {String(row.revision??'—')} · {String(row.ipv4??'')}:{String(row.port??'')} · {kind==='results'?(cause[String(row.technical_code)]??'Erro não classificado'):String(row.before_state).toUpperCase()+' → '+String(row.after_state).toUpperCase()}</li>)}</ul>
-    {!result.data.items.length&&<p>Sem registos neste histórico.</p>}<p>Página {page} · {result.data.total} registos</p><button type="button" disabled={page<=1} onClick={()=>setPage(page-1)}>Histórico anterior</button><button type="button" disabled={page*result.data.per_page>=result.data.total} onClick={()=>setPage(page+1)}>Histórico seguinte</button></>}
+    {result.status==='success'&&<><ul>{result.data.items.map(row=><li key={String(row.id)}>{formatDate(String(row.completed_at??row.occurred_at))} · Revision {String(row.revision??'—')} · {String(row.ipv4??'')}:{String(row.port??'')} · {kind==='results'?(cause[String(row.technical_code)]??'Unclassified error'):String(row.before_state).toUpperCase()+' → '+String(row.after_state).toUpperCase()}</li>)}</ul>
+    {!result.data.items.length&&<p>No history entries.</p>}<p>Page {page} · {result.data.total} entries</p><button type="button" disabled={page<=1} onClick={()=>setPage(page-1)}>Previous history entries</button><button type="button" disabled={page*result.data.per_page>=result.data.total} onClick={()=>setPage(page+1)}>Next history entries</button></>}
   </section>;
 }

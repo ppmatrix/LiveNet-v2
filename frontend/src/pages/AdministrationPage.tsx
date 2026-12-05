@@ -8,20 +8,20 @@ import { ErrorNotice, Loading } from '../components/Feedback';
 import { DiscoveryPolicyPanel } from '../components/DiscoveryPolicyPanel';
 import { formatDate } from '../components/ResourceState';
 
-const discoveryStates = { READY:'Pronto', STARTING:'A iniciar', BLOCKED:'Bloqueado', UNKNOWN:'Por confirmar' };
+const discoveryStates = { READY:'Ready', STARTING:'Starting', BLOCKED:'Blocked', UNKNOWN:'Unconfirmed' };
 
 export function AdministrationPage() {
   const { session } = useSession();
   const roles = session.user?.roles ?? [];
   const { hash } = useLocation();
   return <>
-    <div className="page-heading"><h1>Administração</h1></div>
+    <div className="page-heading"><h1>Administration</h1></div>
     {roles.includes('security_admin') ? <>
       <Operations canOpenResource={roles.includes('inventory_reader') || roles.includes('inventory_editor')} />
       {hash === '#monitoring-scope' && <MonitoringScope />}
       <DiscoveryPolicyPanel />
     </>
-      : <ErrorNotice message="A consulta da administração exige o papel de administrador." />}
+      : <ErrorNotice message="Administration requires the administrator role." />}
   </>;
 }
 
@@ -33,18 +33,18 @@ function MonitoringScope() {
   const { result, retry } = useRemote(load);
   useEffect(() => section.current?.scrollIntoView?.(), []);
   return <section ref={section} id="monitoring-scope" className="surface detail-panel">
-    <h2>Âmbito de Monitoring</h2>
-    <p>As redes e portas base são definidas na instalação e a saída do worker é limitada pela infraestrutura.
-      O portal mostra a política do controlador e permite autorizar cada destino na ficha do recurso.</p>
-    {result.status === 'loading' && <Loading label="A consultar redes e portas…" />}
+    <h2>Monitoring scope</h2>
+    <p>The installation defines the base networks and ports. The infrastructure restricts the worker’s outbound traffic.
+      This page shows the controller policy. To authorize a target, open its resource page.</p>
+    {result.status === 'loading' && <Loading label="Loading networks and ports…" />}
     {result.status === 'error' && <ErrorNotice message={errorMessage(result.error)} retry={retry} />}
     {result.status === 'success' && <>
       {result.data.namespace && <p>Namespace {result.data.namespace}</p>}
-      {result.data.paused && <p>Operações de rede pausadas.</p>}
+      {result.data.paused && <p>Network operations are paused.</p>}
       {result.data.rows.length ? <ul>{result.data.rows.map(({network,ports}) =>
         <li key={network}><strong>{network}</strong> · TCP {ports.join(', ')}</li>)}</ul>
-        : <p>Sem âmbito confirmado pelo controlador.</p>}
-      <p>As regras de saída do worker são verificadas na instalação. Este ecrã é de leitura.</p>
+        : <p>The controller has not confirmed the scope.</p>}
+      <p>The installation checks the worker’s outbound rules. This view is read-only.</p>
     </>}
   </section>;
 }
@@ -56,40 +56,40 @@ function Operations({canOpenResource}:{canOpenResource:boolean}) {
   const data = result.status === 'success' ? result.data : null;
   const worker = data?.monitoring?.state;
   return <>
-    {result.status === 'loading' && <Loading label="A consultar os serviços…" />}
+    {result.status === 'loading' && <Loading label="Loading services…" />}
     {result.status === 'error' && <ErrorNotice message={errorMessage(result.error)} retry={retry} />}
     {data && <>
       <section className="surface detail-panel monitoring-status" aria-labelledby="admin-services">
-        <h2 id="admin-services">Serviços</h2>
+        <h2 id="admin-services">Services</h2>
         <dl className="admin-services">
-          <div><dt>HTTPS {data.environment ?? ''}</dt><dd>{data.https === 'reachable' ? 'A responder' : 'Por confirmar'}</dd></div>
+          <div><dt>HTTPS {data.environment ?? ''}</dt><dd>{data.https === 'reachable' ? 'Responding' : 'Unconfirmed'}</dd></div>
           <div><dt><Link to="/discovery">Discovery</Link></dt><dd>{discoveryStates[data.discovery.state]}</dd>
-            <dd>Modo {data.discovery.mode ?? 'por confirmar'}</dd></div>
-          <div><dt><Link to="/monitoring">Monitoring contínuo</Link></dt>
-            <dd>{worker === 'leader_present' ? 'Ativo · liderança observada' : worker === 'inactive' ? 'Parado · sem liderança' : 'Por confirmar'}</dd>
-            {data.monitoring?.network_paused && <dd>Operações de rede pausadas</dd>}</div>
+            <dd>Mode {data.discovery.mode ?? 'unconfirmed'}</dd></div>
+          <div><dt><Link to="/monitoring">Continuous Monitoring</Link></dt>
+            <dd>{worker === 'leader_present' ? 'Active · leader detected' : worker === 'inactive' ? 'Stopped · no leader' : 'Unconfirmed'}</dd>
+            {data.monitoring?.network_paused && <dd>Network operations paused</dd>}</div>
         </dl>
-        <p className="muted">Atualização automática a cada 15 s{data.monitoring?.observed_at ? ' · Monitoring observado em ' + formatDate(data.monitoring.observed_at) : ''}</p>
+        <p className="muted">Refreshes every 15 seconds{data.monitoring?.observed_at ? ' · Monitoring observed at ' + formatDate(data.monitoring.observed_at) : ''}</p>
       </section>
       <section className="surface detail-panel monitoring-status" aria-labelledby="admin-environment">
-        <h2 id="admin-environment">Ambiente</h2>
+        <h2 id="admin-environment">Environment</h2>
         <dl className="admin-services">
-          <div><dt>Ambiente em execução</dt><dd>{data.environment ?? 'Por confirmar'}</dd></div>
-          <div><dt>Versão publicada</dt><dd>{data.version ?? 'Sem versão publicada'}</dd></div>
+          <div><dt>Running environment</dt><dd>{data.environment ?? 'Unconfirmed'}</dd></div>
+          <div><dt>Published version</dt><dd>{data.version ?? 'No published version'}</dd></div>
         </dl>
       </section>
       <section className="surface detail-panel monitoring-status" aria-labelledby="admin-targets">
-        <h2 id="admin-targets">Destinos autorizados de Monitoring</h2>
-        <Link className="resource-link" to="/admin#monitoring-scope">Consultar âmbito por rede e portas</Link>
-        {data.monitoring_targets === null ? <p>A lista de destinos autorizados não pôde ser confirmada.</p>
-          : data.monitoring_targets.length === 0 ? <p>Sem destinos autorizados.</p>
+        <h2 id="admin-targets">Authorized Monitoring targets</h2>
+        <Link className="resource-link" to="/admin#monitoring-scope">View networks and ports in scope</Link>
+        {data.monitoring_targets === null ? <p>Could not confirm the list of authorized targets.</p>
+          : data.monitoring_targets.length === 0 ? <p>No authorized targets.</p>
           : <ul>{data.monitoring_targets.map(target => <li key={target.check_id}>
             <strong>{target.ipv4}:{target.port}</strong> · TCP · {target.namespace}
           </li>)}</ul>}
       </section>
       <section className="surface detail-panel" aria-labelledby="admin-checks">
-        <h2 id="admin-checks">Configuração dos checks</h2>
-        {data.checks === null ? <p>A configuração dos checks não pôde ser confirmada.</p>
+        <h2 id="admin-checks">Check configuration</h2>
+        {data.checks === null ? <p>Could not confirm check configuration.</p>
           : <CheckConfiguration data={data.checks} setPage={setPage} canOpenResource={canOpenResource} />}
       </section>
     </>}
@@ -101,22 +101,22 @@ function CheckConfiguration({data, setPage, canOpenResource}:{
   data:CheckPage; setPage:(page:number)=>void; canOpenResource:boolean;
 }) {
   const { page } = data;
-  if (data.total === 0) return <p>Sem checks configurados.</p>;
+  if (data.total === 0) return <p>No checks configured.</p>;
   return <>
     <div className="table-scroll"><table>
-      <caption className="sr-only">Configuração dos checks</caption>
-      <thead><tr><th>Recurso</th><th>Destino TCP</th><th>Configuração</th><th>Intervalo</th><th>Timeout</th></tr></thead>
+      <caption className="sr-only">Check configuration</caption>
+      <thead><tr><th>Resource</th><th>TCP target</th><th>Configuration</th><th>Interval</th><th>Timeout</th></tr></thead>
       <tbody>{data.items.map(check => <tr key={check.id}>
         <td>{canOpenResource ? <Link className="resource-link" to={'/inventory/'+encodeURIComponent(check.resource_id)+'#disponibilidade'}>{check.resource_name}</Link> : check.resource_name}</td>
-        <td>{check.ipv4}:{check.port}</td><td>{check.enabled ? 'Habilitado' : 'Desabilitado'}</td>
+        <td>{check.ipv4}:{check.port}</td><td>{check.enabled ? 'Enabled' : 'Disabled'}</td>
         <td>{check.interval_seconds} s</td><td>{check.timeout_ms} ms</td>
       </tr>)}</tbody>
     </table></div>
     <div className="pagination">
-      <p>Página {page} · {data.total} checks</p>
+      <p>Page {page} · {data.total} checks</p>
       <div>
-        <button className="button button-secondary" disabled={page <= 1} onClick={() => setPage(page - 1)}>Anterior</button>
-        <button className="button button-secondary" disabled={page * data.per_page >= data.total} onClick={() => setPage(page + 1)}>Seguinte</button>
+        <button className="button button-secondary" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button>
+        <button className="button button-secondary" disabled={page * data.per_page >= data.total} onClick={() => setPage(page + 1)}>Next</button>
       </div>
     </div>
   </>;

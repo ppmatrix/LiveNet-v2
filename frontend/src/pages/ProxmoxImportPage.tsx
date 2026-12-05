@@ -10,22 +10,22 @@ import { useSession } from '../auth/SessionProvider';
 import { ErrorNotice, Loading } from '../components/Feedback';
 
 const reasons: Record<string, string> = {
-  candidate_changed: 'O candidato mudou ou deixou de estar acessível. Atualize a lista.',
-  hosting_conflict: 'Existe uma relação de alojamento incompatível. Reveja o alojamento no Inventário.',
-  association_required: 'Já existe uma ficha com este nome. Confirme a associação à ficha existente.',
-  identity_conflict: 'Existem associações de identidade incompatíveis. Reveja a configuração.',
-  resource_not_editable: 'Uma ficha associada está indisponível para edição.',
-  topology_changed: 'A topologia ou os convidados selecionados mudaram. Atualize os candidatos.',
-  member_of_conflict: 'Existe uma pertença incompatível.',
-  connected_to_conflict: 'O cluster tem uma ligação de rede incompatível com a escolha.',
-  relation_scheduled: 'Já existe uma relação equivalente com início futuro.',
-  network_not_editable: 'A rede escolhida está indisponível para associação.',
+  candidate_changed: 'The candidate changed or became inaccessible. Refresh the list.',
+  hosting_conflict: 'A hosting relationship conflicts with this selection. Review hosting in Inventory.',
+  association_required: 'A resource with this name already exists. Confirm the link to the existing resource.',
+  identity_conflict: 'Identity associations conflict. Review the configuration.',
+  resource_not_editable: 'A linked resource is unavailable for editing.',
+  topology_changed: 'The topology or selected guests have changed. Refresh the candidates.',
+  member_of_conflict: 'A membership conflicts with this selection.',
+  connected_to_conflict: 'The cluster has a network link that conflicts with this selection.',
+  relation_scheduled: 'An equivalent relationship is already scheduled.',
+  network_not_editable: 'The selected network is unavailable for linking.',
 };
 
 function message(error: unknown) {
   if (error instanceof ApiError) {
-    if (error.code === 'proxmox_not_configured') return 'A importação Proxmox está por configurar.';
-    if (error.code === 'proxmox_unavailable') return 'Não foi possível consultar o Proxmox.';
+    if (error.code === 'proxmox_not_configured') return 'Proxmox import needs configuration.';
+    if (error.code === 'proxmox_unavailable') return 'Could not reach Proxmox.';
   }
   return errorMessage(error);
 }
@@ -45,12 +45,12 @@ function Association({ label, options, value, onChange, automatic }: {
 
 function topologyMessage(result: Extract<ProxmoxTopologyResult, { state: 'review' }>) {
   const detail = [
-    result.subject && `Ficha: ${result.subject}.`,
-    result.expected && `Destino esperado: ${result.expected}.`,
-    result.current_source && result.current_target && `Relação registada: ${result.current_source} → ${result.current_target}.`,
-    result.valid_from && `Válida desde ${new Date(result.valid_from).toLocaleString('pt-PT')}.`,
+    result.subject && `Resource: ${result.subject}.`,
+    result.expected && `Expected target: ${result.expected}.`,
+    result.current_source && result.current_target && `Recorded relationship: ${result.current_source} → ${result.current_target}.`,
+    result.valid_from && `Valid from ${new Date(result.valid_from).toLocaleString('en-GB')}.`,
   ].filter(Boolean);
-  return [reasons[result.reason] ?? 'Revisão necessária.', ...detail].join(' ');
+  return [reasons[result.reason] ?? 'Review required.', ...detail].join(' ');
 }
 
 export function ProxmoxImportPage() {
@@ -128,9 +128,9 @@ export function ProxmoxImportPage() {
   }
 
   return <>
-    <Link className="back-link" to="/inventory">← Voltar ao inventário</Link>
-    <div className="page-heading"><div><h1>Importar do Proxmox</h1>
-      <p className="muted">Reveja a topologia, as VMs e os contentores que pretende adicionar ou associar ao Inventário.</p></div></div>
+    <Link className="back-link" to="/inventory">← Back to Inventory</Link>
+    <div className="page-heading"><div><h1>Import from Proxmox</h1>
+      <p className="muted">Review the topology, VMs, and containers to add or link to Inventory.</p></div></div>
     <section className="surface detail-panel">
       <div className="page-actions">
         <button type="button" className="button button-secondary" disabled={pending || result.status === 'loading'}
@@ -138,66 +138,66 @@ export function ProxmoxImportPage() {
             setSelected([]); setAnswers([]); setDecisions({}); setReviewedHosts({});
             setError(undefined); setTopologyResult(undefined);
             retry(); refreshInventory();
-          }}>Atualizar candidatos</button>
+          }}>Refresh candidates</button>
         {canApprove && <button type="button" className="button"
           disabled={pending || pendingReview || !topology?.nodes.length || inventory.status !== 'success'}
-          onClick={() => void approve()}>{pending ? 'A aprovar…' : selection.length
-            ? `Aprovar topologia e entradas (${selection.length})` : 'Aprovar topologia'}</button>}
+          onClick={() => void approve()}>{pending ? 'Approving…' : selection.length
+            ? `Approve topology and entries (${selection.length})` : 'Approve topology'}</button>}
       </div>
-      {result.status === 'loading' && <Loading label="A consultar o Proxmox…" />}
+      {result.status === 'loading' && <Loading label="Loading Proxmox data…" />}
       {result.status === 'error' && <ErrorNotice message={message(result.error)} />}
       {error && <ErrorNotice message={error} />}
-      {canApprove && inventory.status === 'error' && <ErrorNotice message="Não foi possível consultar as fichas do Inventário." />}
+      {canApprove && inventory.status === 'error' && <ErrorNotice message="Could not load Inventory resources." />}
       {topologyResult?.state === 'review' && <ErrorNotice message={topologyMessage(topologyResult)} />}
       {topologyResult?.state === 'approved' &&
-        <p role="status">Topologia aprovada. <Link to={'/inventory/map?resource='
-          + encodeURIComponent(topologyResult.resource_id)}>Ver cluster no Mapa</Link></p>}
+        <p role="status">Topology approved. <Link to={'/inventory/map?resource='
+          + encodeURIComponent(topologyResult.resource_id)}>View cluster on map</Link></p>}
       {topology && <>
-        <h2>Topologia do cluster {topology.cluster_id}</h2>
-        <p>{topology.nodes.length ? topology.nodes.join(', ') : 'Sem nós confirmados pelo Proxmox.'}</p>
+        <h2>Cluster topology {topology.cluster_id}</h2>
+        <p>{topology.nodes.length ? topology.nodes.join(', ') : 'Proxmox returned no confirmed nodes.'}</p>
         {canApprove && topology.nodes.length > 0 && inventory.status === 'success' &&
           <fieldset disabled={pending}>
-            <legend>Associações no Inventário</legend>
-            <p className="muted">Escolha a ficha correspondente quando já existir um registo manual.</p>
-            <Association label="Ficha do cluster" options={choices('cluster')} value={clusterId}
-              onChange={setClusterId} automatic="Reutilizar por identidade ou criar" />
-            {topology.nodes.map(node => <Association key={node} label={`Ficha de ${node}`}
+            <legend>Inventory links</legend>
+            <p className="muted">Choose the matching resource if you already created it manually.</p>
+            <Association label="Cluster resource" options={choices('cluster')} value={clusterId}
+              onChange={setClusterId} automatic="Match by identity or create" />
+            {topology.nodes.map(node => <Association key={node} label={`Resource for ${node}`}
               options={choices('physical_host')} value={nodeIds[node] ?? ''}
               onChange={id => setNodeIds(current => ({ ...current, [node]: id }))}
-              automatic="Reutilizar por identidade ou criar" />)}
-            <Association label="Rede do cluster" options={choices('network')} value={networkId}
-              onChange={setNetworkId} automatic="Manter a ligação existente, se houver" />
+              automatic="Match by identity or create" />)}
+            <Association label="Cluster network" options={choices('network')} value={networkId}
+              onChange={setNetworkId} automatic="Keep the existing link if present" />
           </fieldset>}
       </>}
       {candidates && <>
-        <h2>VMs e contentores</h2>
-        <p>O Proxmox só devolve os convidados legíveis pelo token. A lista de nós não confirma a cobertura dos convidados.</p>
+        <h2>VMs and containers</h2>
+        <p>Proxmox returns guests visible to the token. Check its permissions to confirm guest coverage.</p>
         {candidates.visibility.known_missing > 0 && <p role="status">
-          Associações conhecidas ausentes da resposta do Proxmox: {candidates.visibility.known_missing}.
-          Os alojamentos já confirmados são conservados.
+          Known links missing from the Proxmox response: {candidates.visibility.known_missing}.
+          Previously confirmed hosting links are preserved.
         </p>}
-        {candidates.visibility.templates_excluded > 0 && <p>Modelos excluídos pelo LiveNet: {candidates.visibility.templates_excluded}.</p>}
+        {candidates.visibility.templates_excluded > 0 && <p>Templates excluded by LiveNet: {candidates.visibility.templates_excluded}.</p>}
         <div className="page-actions">
-          <label>Tipo de convidado
+          <label>Guest type
             <select value={filter} disabled={pending} onChange={event => { setFilter(event.target.value); setSelected([]); }}>
-              <option value="all">Todos</option><option value="qemu">VMs QEMU</option><option value="lxc">Contentores LXC</option>
+              <option value="all">All</option><option value="qemu">QEMU VMs</option><option value="lxc">LXC containers</option>
             </select>
           </label>
-          <label>Nó Proxmox
+          <label>Proxmox node
             <select value={nodeFilter} disabled={pending} onChange={event => { setNodeFilter(event.target.value); setSelected([]); }}>
-              <option value="">Todos os nós</option>{topology?.nodes.map(node => <option key={node}>{node}</option>)}
+              <option value="">All nodes</option>{topology?.nodes.map(node => <option key={node}>{node}</option>)}
             </select>
           </label>
         </div>
-        <p>{shown.length} de {items.length} convidados devolvidos. Os filtros do LiveNet afetam apenas esta vista.</p>
+        <p>{shown.length} of {items.length} guests returned. Filters apply to this view.</p>
       </>}
-      {candidates && !items.length && <p>O token não devolveu VMs ou contentores.</p>}
-      {pendingReview && <p>Confirme a associação ou criação de todas as entradas selecionadas.</p>}
+      {candidates && !items.length && <p>The token has access to no VMs or containers.</p>}
+      {pendingReview && <p>Confirm whether to link or create each selected entry.</p>}
       {shown.length > 0 && <div className="table-scroll"><table>
-        <caption className="sr-only">Candidatos Proxmox</caption>
-        <thead><tr>{canApprove && <th scope="col">Selecionar</th>}<th scope="col">Nome</th>
-          <th scope="col">VMID</th><th scope="col">Tipo</th><th scope="col">Nó</th>
-          {canApprove && <th scope="col">Ficha no Inventário</th>}<th scope="col">Resultado</th></tr></thead>
+        <caption className="sr-only">Proxmox candidates</caption>
+        <thead><tr>{canApprove && <th scope="col">Select</th>}<th scope="col">Name</th>
+          <th scope="col">VMID</th><th scope="col">Type</th><th scope="col">Node</th>
+          {canApprove && <th scope="col">Inventory resource</th>}<th scope="col">Result</th></tr></thead>
         <tbody>{shown.map(item => {
           const checked = selected.includes(item.vmid);
           const answer = answers.find(row => row.vmid === item.vmid);
@@ -209,44 +209,44 @@ export function ProxmoxImportPage() {
           const label = item.kind === 'qemu' ? 'VM' : 'CT';
           return <tr key={item.vmid}>
             {canApprove && <td><input type="checkbox" className="proxmox-candidate-select"
-              aria-label={`Selecionar ${label} ${item.vmid}`} checked={checked}
+              aria-label={`Select ${label} ${item.vmid}`} checked={checked}
               disabled={pending || (!checked && selection.length >= 20)}
               onChange={() => setSelected(value => checked ? value.filter(id => id !== item.vmid) : [...value, item.vmid])} /></td>}
-            <td>{item.name}</td><td>{item.vmid}</td><td>{item.kind === 'qemu' ? 'VM QEMU' : 'Contentor LXC'}</td><td>{item.node}</td>
+            <td>{item.name}</td><td>{item.vmid}</td><td>{item.kind === 'qemu' ? 'QEMU VM' : 'LXC container'}</td><td>{item.node}</td>
             {canApprove && <td>
               {bound ? <Link to={'/inventory/' + encodeURIComponent(bound)}>
-                {resources.find(resource => resource.id === bound)?.display_name ?? 'Ficha associada'}
+                {resources.find(resource => resource.id === bound)?.display_name ?? 'Linked resource'}
               </Link> : <label>
-                <select aria-label={`Ficha para ${label} ${item.vmid}`} value={choice ?? ''} disabled={pending} onChange={event => {
+                <select aria-label={`Resource for ${label} ${item.vmid}`} value={choice ?? ''} disabled={pending} onChange={event => {
                   const value = event.target.value;
                   setDecisions(current => ({ ...current, [item.vmid]: value }));
                   setReviewedHosts(current => ({ ...current, [item.vmid]: false }));
                 }}>
-                  <option value="">Escolher ação</option>
-                  {!configured && <option value="create">Criar ficha nova</option>}
+                  <option value="">Choose an action</option>
+                  {!configured && <option value="create">Create resource</option>}
                   {[...nameMatches, ...possible.filter(resource => !nameMatches.includes(resource))].map(resource =>
                     <option key={resource.id} value={resource.id}>
-                      {resource.display_name} ({resource.id}){configured ? ' · piloto' : nameMatches.includes(resource) ? ' · nome igual' : ''}
+                      {resource.display_name} ({resource.id}){configured ? ' · pilot' : nameMatches.includes(resource) ? ' · same name' : ''}
                     </option>)}
                 </select>
-                {!configured && nameMatches.length > 1 && <span>Várias fichas com o mesmo nome.</span>}
+                {!configured && nameMatches.length > 1 && <span>Multiple resources share this name.</span>}
               </label>}
               {hosts.length > 0 && <div>
-                <p>Alojamento registado: {hosts.map(id => resources.find(resource => resource.id === id)?.display_name ?? id).join(', ')}.</p>
+                <p>Recorded hosting: {hosts.map(id => resources.find(resource => resource.id === id)?.display_name ?? id).join(', ')}.</p>
                 <label className="discovery-confirmation"><input type="checkbox" disabled={pending}
                   checked={reviewedHosts[item.vmid] ?? false}
                   onChange={event => {
                     const value = event.target.checked;
                     setReviewedHosts(current => ({ ...current, [item.vmid]: value }));
-                  }} />Confirmo terminar os alojamentos manuais listados que divergem do Proxmox.</label>
+                  }} />I confirm that the listed manual hosting links should close because they differ from Proxmox.</label>
               </div>}
             </td>}
             <td>{answer?.state === 'approved'
               ? <div className="page-actions">
-                <Link to={'/inventory/' + encodeURIComponent(answer.resource_id)}>Abrir ficha {label} {item.vmid}</Link>
-                <Link to={'/inventory/map?resource=' + encodeURIComponent(answer.resource_id)}>Ver no Mapa</Link>
+                <Link to={'/inventory/' + encodeURIComponent(answer.resource_id)}>Open resource {label} {item.vmid}</Link>
+                <Link to={'/inventory/map?resource=' + encodeURIComponent(answer.resource_id)}>View on map</Link>
               </div>
-              : answer?.state === 'review' ? reasons[answer.reason] ?? 'Revisão necessária.' : '—'}</td>
+              : answer?.state === 'review' ? reasons[answer.reason] ?? 'Review required.' : '—'}</td>
           </tr>;
         })}</tbody>
       </table></div>}

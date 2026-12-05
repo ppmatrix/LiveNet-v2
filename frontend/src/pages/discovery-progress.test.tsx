@@ -27,14 +27,14 @@ describe('resultados e polling da Descoberta',()=>{
     const table=screen.getByRole('table');
     expect(within(table).getByText(one.ip)).toBeInTheDocument();
     expect(within(table).queryByText(noResponse.ip)).not.toBeInTheDocument();
-    const summaries=screen.getByLabelText('Resumo da descoberta');
-    expect(summaries).toHaveTextContent('Processados/total3/4');
-    expect(summaries).toHaveTextContent('Detetados1');expect(summaries).toHaveTextContent('Sem resposta1');expect(summaries).toHaveTextContent('Falhas de deteção1');
-    const filter=screen.getByLabelText('Mostrar resultados') as HTMLSelectElement;
+    const summaries=screen.getByLabelText('Discovery summary');
+    expect(summaries).toHaveTextContent('Processed / total3/4');
+    expect(summaries).toHaveTextContent('Detected1');expect(summaries).toHaveTextContent('No response1');expect(summaries).toHaveTextContent('Detection failures1');
+    const filter=screen.getByLabelText('Show results') as HTMLSelectElement;
     await act(async()=>{filter.value='all';filter.dispatchEvent(new Event('change',{bubbles:true}));});
     expect(within(table).getByText(noResponse.ip)).toBeInTheDocument();
     expect(within(table).getByText(error.ip)).toBeInTheDocument();
-    expect(within(table).getByText(/445: erro \(causa não preservada\)/)).toBeInTheDocument();
+    expect(within(table).getByText(/445: error \(cause unavailable\)/)).toBeInTheDocument();
     await act(async()=>{filter.value='diagnostics';filter.dispatchEvent(new Event('change',{bubbles:true}));});
     expect(within(table).queryByText(one.ip)).not.toBeInTheDocument();
     expect(within(table).getByText(error.ip)).toBeInTheDocument();
@@ -45,10 +45,10 @@ describe('resultados e polling da Descoberta',()=>{
     vi.useFakeTimers();let reads=0;let finish!:(response:Response)=>void;
     http(()=>{reads++;return reads===1?json(base):new Promise<Response>(resolve=>{finish=resolve;});});
     await open();
-    const table=screen.getByRole('table');const scroll=table.parentElement!;const filter=screen.getByLabelText('Mostrar resultados');
+    const table=screen.getByRole('table');const scroll=table.parentElement!;const filter=screen.getByLabelText('Show results');
     const original=within(table).getByText(one.ip).closest('tr');scroll.scrollTop=63;scroll.scrollLeft=27;filter.focus();
     await tick();
-    expect(screen.getByRole('table')).toBe(table);expect(screen.queryByText('A carregar…')).not.toBeInTheDocument();expect(filter).toHaveFocus();
+    expect(screen.getByRole('table')).toBe(table);expect(screen.queryByText('Loading…')).not.toBeInTheDocument();expect(filter).toHaveFocus();
     await act(async()=>{finish(json({...base,processed:2,observations:[late,one]}));});
     expect(screen.getByRole('table')).toBe(table);expect(within(table).getByText(one.ip).closest('tr')).toBe(original);
     expect([...table.querySelectorAll('tbody tr')].map(row=>row.firstChild?.textContent)).toEqual([one.ip,late.ip]);
@@ -60,7 +60,7 @@ describe('resultados e polling da Descoberta',()=>{
     http(()=>{reads++;return reads===1?json(base):reads===2?new Promise<Response>(resolve=>{finish=resolve;}):json({...base,status:'completed'});});
     await open();await tick();expect(reads).toBe(2);
     await tick(10000);expect(reads).toBe(2);
-    await act(async()=>{screen.getByRole('button',{name:'Atualizar resultados'}).click();screen.getByRole('button',{name:'Atualizar resultados'}).click();});
+    await act(async()=>{screen.getByRole('button',{name:'Refresh results'}).click();screen.getByRole('button',{name:'Refresh results'}).click();});
     expect(reads).toBe(2);
     await act(async()=>{finish(json({...base,processed:2}));});
     expect(reads).toBe(3);
@@ -72,7 +72,7 @@ describe('resultados e polling da Descoberta',()=>{
     vi.useFakeTimers();let reads=0;
     http(()=>{reads++;return json(reads===1?base:reads===2?{...base,status:'completed'}:{...base,status:'completed',processed:2,observations:[one,late]});});
     await open();await tick();await tick(1);
-    expect(reads).toBe(3);expect(screen.getByRole('status')).toHaveTextContent('Concluída');
+    expect(reads).toBe(3);expect(screen.getByRole('status')).toHaveTextContent('Completed');
     expect(within(screen.getByRole('table')).getByText(late.ip)).toBeInTheDocument();
     await tick(10000);expect(reads).toBe(3);
   });
@@ -84,11 +84,11 @@ describe('resultados e polling da Descoberta',()=>{
       reads++;return reads===1?json(base):reads===2?new Promise<Response>(resolve=>{finish=resolve;}):json({...base,status:'cancelled'});
     });
     await open();const table=screen.getByRole('table');await tick();
-    await act(async()=>{screen.getByRole('button',{name:'Cancelar descoberta'}).click();});
+    await act(async()=>{screen.getByRole('button',{name:'Cancel Discovery'}).click();});
     expect(posts).toBe(1);expect(reads).toBe(2);
-    expect(screen.getByRole('button',{name:'Cancelamento pedido'})).toBeDisabled();
+    expect(screen.getByRole('button',{name:'Cancellation requested'})).toBeDisabled();
     await act(async()=>{finish(json(base));});await tick(1);
-    expect(reads).toBe(4);expect(screen.getByRole('status')).toHaveTextContent('Cancelada');
+    expect(reads).toBe(4);expect(screen.getByRole('status')).toHaveTextContent('Cancelled');
     expect(screen.getByRole('table')).toBe(table);
     await tick(10000);expect(reads).toBe(4);
   });
@@ -102,17 +102,17 @@ describe('resultados e polling da Descoberta',()=>{
     vi.useFakeTimers();let reads=0;
     http(()=>{reads++;return reads===1?json(base):reads===2?failure(503,'discovery_unavailable'):json({...base,status:'completed'});});
     await open();const table=screen.getByRole('table');await tick();
-    expect(screen.getByRole('alert')).toHaveTextContent('indisponível');expect(screen.getByRole('table')).toBe(table);
+    expect(screen.getByRole('alert')).toHaveTextContent('unavailable');expect(screen.getByRole('table')).toBe(table);
     await tick(10000);expect(reads).toBe(2);
-    await act(async()=>{screen.getByRole('button',{name:'Tentar novamente'}).click();});
+    await act(async()=>{screen.getByRole('button',{name:'Try again'}).click();});
     await tick(1);expect(screen.queryByRole('alert')).not.toBeInTheDocument();expect(screen.getByRole('table')).toBe(table);
   });
 
   it('mostra códigos futuros seguros e porta recusada como candidato',async()=>{
     const evidence={method:'tcp_connect',ports:[{port:22,result:'refused',code:'ECONNREFUSED',errno:111},{port:445,result:'local_error',code:'EACCES',errno:13},{port:443,result:'unreachable',code:'EHOSTUNREACH',errno:113}]};
     http(()=>json({...base,status:'completed',observations:[{...one,evidence}]}));
-    await open();expect(screen.getByText('Candidato')).toBeInTheDocument();
-    expect(screen.getByText(/445: erro local \(EACCES, errno 13\)/)).toBeInTheDocument();
-    expect(screen.getByText(/443: inalcançável \(EHOSTUNREACH, errno 113\)/)).toBeInTheDocument();
+    await open();expect(screen.getByText('Candidate')).toBeInTheDocument();
+    expect(screen.getByText(/445: local error \(EACCES, errno 13\)/)).toBeInTheDocument();
+    expect(screen.getByText(/443: unreachable \(EHOSTUNREACH, errno 113\)/)).toBeInTheDocument();
   });
 });

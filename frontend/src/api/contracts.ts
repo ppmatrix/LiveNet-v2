@@ -7,6 +7,7 @@ export interface User {
 export type ManualPower = 'on' | 'off';
 
 export interface ResourceDetails {
+  link?: string | null;
   notes?: string | null;
   manual_power?: ManualPower | null;
   ssh_alias?: string | null;
@@ -15,6 +16,7 @@ export interface ResourceDetails {
 export const SSH_ALIAS = /^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$/;
 
 export interface Resource extends ResourceDetails {
+  has_image?: boolean;
   id: string;
   resource_type: string;
   display_name: string;
@@ -35,14 +37,14 @@ export interface ResourcePage {
 }
 
 export const resourceTypes: Readonly<Record<string, string>> = {
-  physical_host: 'Host físico', virtual_machine: 'Máquina virtual',
-  container: 'Contentor', network_device: 'Equipamento de rede',
-  storage_device: 'Armazenamento', iot_device: 'Dispositivo IoT',
-  service: 'Serviço', cluster: 'Cluster', network: 'Rede',
+  physical_host: 'Physical host', virtual_machine: 'Virtual machine',
+  container: 'Container', network_device: 'Network device',
+  storage_device: 'Storage device', iot_device: 'IoT device',
+  service: 'Service', cluster: 'Cluster', network: 'Network',
 };
 
 export const administrativeStates: Readonly<Record<string, string>> = {
-  active: 'Ativo', maintenance: 'Em manutenção', disabled: 'Desativado', archived: 'Arquivado',
+  active: 'Active', maintenance: 'Under maintenance', disabled: 'Disabled', archived: 'Archived',
 };
 
 export function resourceTypeLabel(value: string): string {

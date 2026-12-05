@@ -61,37 +61,37 @@ describe('Importação Proxmox', () => {
   it('lista antes da aprovação, permite rever uma VM e um contentor e mostra conflitos', async () => {
     const http = setup(['inventory_editor']);
     renderApp('/inventory');
-    await userEvent.click(await screen.findByRole('link', { name: 'Consultar Proxmox' }));
+    await userEvent.click(await screen.findByRole('link', { name: 'View Proxmox' }));
     expect(await screen.findByText('demo-ct')).toBeVisible();
     expect(http.mock.calls.some(([, options]) => options?.method === 'POST')).toBe(false);
-    await userEvent.selectOptions(screen.getByLabelText('Tipo de convidado'), 'lxc');
-    expect(screen.getByText(/^1 de 2 convidados/)).toBeVisible();
+    await userEvent.selectOptions(screen.getByLabelText('Guest type'), 'lxc');
+    expect(screen.getByText(/^1 of 2 guests/)).toBeVisible();
     expect(screen.queryByText('demo-vm')).not.toBeInTheDocument();
-    await userEvent.selectOptions(screen.getByLabelText('Tipo de convidado'), 'all');
-    expect(await screen.findByText('Várias fichas com o mesmo nome.')).toBeVisible();
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Selecionar CT 500' }));
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Selecionar VM 109' }));
-    expect(screen.getByRole('button', { name: 'Aprovar topologia e entradas (2)' })).toBeDisabled();
-    await userEvent.selectOptions(screen.getByLabelText('Ficha para VM 109'), resource.id);
-    await userEvent.selectOptions(screen.getByLabelText('Ficha para CT 500'), 'create');
-    await userEvent.selectOptions(await screen.findByLabelText('Ficha do cluster'), cluster.id);
-    await userEvent.selectOptions(screen.getByLabelText('Ficha de pve02'), host.id);
-    await userEvent.selectOptions(screen.getByLabelText('Rede do cluster'), network.id);
-    await userEvent.click(screen.getByRole('button', { name: 'Aprovar topologia e entradas (2)' }));
-    expect(await screen.findByRole('link', { name: 'Abrir ficha VM 109' }))
+    await userEvent.selectOptions(screen.getByLabelText('Guest type'), 'all');
+    expect(await screen.findByText('Multiple resources share this name.')).toBeVisible();
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Select CT 500' }));
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Select VM 109' }));
+    expect(screen.getByRole('button', { name: 'Approve topology and entries (2)' })).toBeDisabled();
+    await userEvent.selectOptions(screen.getByLabelText('Resource for VM 109'), resource.id);
+    await userEvent.selectOptions(screen.getByLabelText('Resource for CT 500'), 'create');
+    await userEvent.selectOptions(await screen.findByLabelText('Cluster resource'), cluster.id);
+    await userEvent.selectOptions(screen.getByLabelText('Resource for pve02'), host.id);
+    await userEvent.selectOptions(screen.getByLabelText('Cluster network'), network.id);
+    await userEvent.click(screen.getByRole('button', { name: 'Approve topology and entries (2)' }));
+    expect(await screen.findByRole('link', { name: 'Open resource VM 109' }))
       .toHaveAttribute('href', '/inventory/' + resource.id);
-    expect(screen.getByText(/relação de alojamento incompatível/)).toBeVisible();
-    await userEvent.click(screen.getByRole('link', { name: 'Ver no Mapa' }));
+    expect(screen.getByText(/hosting relationship conflicts/)).toBeVisible();
+    await userEvent.click(screen.getByRole('link', { name: 'View on map' }));
     expect(await screen.findByRole('button', { name: /^pve02/ })).toBeVisible();
     expect(screen.getByRole('button', { name: /demo-vm/ })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByText(/^Alojado/)).toBeVisible();
+    expect(screen.getByText(/^Hosted/)).toBeVisible();
   });
 
   it('mostra a pertença divergente na revisão', async () => {
     setup(['inventory_editor'], true);
     renderApp('/inventory/proxmox');
-    await screen.findByLabelText('Ficha do cluster');
-    await userEvent.click(screen.getByRole('button', { name: 'Aprovar topologia' }));
+    await screen.findByLabelText('Cluster resource');
+    await userEvent.click(screen.getByRole('button', { name: 'Approve topology' }));
     expect(await screen.findByText(/pve02 → Outro cluster/)).toBeVisible();
   });
 

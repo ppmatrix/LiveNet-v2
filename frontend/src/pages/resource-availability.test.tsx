@@ -28,7 +28,7 @@ function http(handler:Handler,roles=editor,identifiers=[identifier],
   });
 }
 async function openForm(){
-  await userEvent.click(await screen.findByRole('button',{name:'Adicionar check TCP'}));
+  await userEvent.click(await screen.findByRole('button',{name:'Add TCP check'}));
   await screen.findByRole('option',{name:'10.42.0.9 · lab'});
 }
 
@@ -39,10 +39,10 @@ describe('Disponibilidade Inventory',()=>{
       if(options.method==='POST'){writes.push(options);expect(options.headers).toMatchObject({'X-CSRF-Token':'monitoring-csrf','Idempotency-Key':expect.stringMatching(/^[0-9a-f-]{36}$/)});expect(JSON.parse(String(options.body))).toEqual({identifier_id:check.identifier_id,namespace:'lab',port:22,interval_seconds:60,timeout_ms:3000,activate:false});return json(check,201);}
       return json(page(writes.length?[check]:[]));
     });
-    renderApp('/inventory/'+resource.id);await openForm();await waitFor(()=>expect(screen.getByRole('button',{name:'Guardar desabilitado'})).toBeEnabled());await userEvent.click(screen.getByRole('button',{name:'Guardar desabilitado'}));
-    expect(await screen.findByText(/Estado confirmado: UNKNOWN/)).toBeInTheDocument();expect(writes).toHaveLength(1);
+    renderApp('/inventory/'+resource.id);await openForm();await waitFor(()=>expect(screen.getByRole('button',{name:'Save as disabled'})).toBeEnabled());await userEvent.click(screen.getByRole('button',{name:'Save as disabled'}));
+    expect(await screen.findByText(/Confirmed status: UNKNOWN/)).toBeInTheDocument();expect(writes).toHaveLength(1);
     expect(mock.mock.calls.some(c=>String(c[0]).includes('/probe'))).toBe(false);
-    expect(screen.queryByRole('button',{name:/^Habilitar /})).not.toBeInTheDocument();
+    expect(screen.queryByRole('button',{name:/^Enable /})).not.toBeInTheDocument();
   });
   it('pré-seleciona um IPv4 e envia uma única operação de adicionar e ativar', async () => {
     const writes: string[] = [];
@@ -60,17 +60,17 @@ describe('Disponibilidade Inventory',()=>{
       return json(page(current?[current]:[]));
     }, [...editor,'monitoring_operator']);
     renderApp('/inventory/'+resource.id);
-    expect(screen.queryByLabelText('Associação IPv4')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('IPv4 association')).not.toBeInTheDocument();
     await openForm();
-    expect(screen.getByLabelText('Associação IPv4')).toHaveValue(identifier.id);
+    expect(screen.getByLabelText('IPv4 association')).toHaveValue(identifier.id);
     expect(await screen.findByText('10.42.0.9:22')).toBeVisible();
-    await userEvent.click(screen.getByText('Opções avançadas'));
-    expect(screen.getByLabelText('Intervalo (s)')).toHaveValue(60);
+    await userEvent.click(screen.getByText('Advanced options'));
+    expect(screen.getByLabelText('Interval (s)')).toHaveValue(60);
     expect(screen.getByLabelText('Timeout (ms)')).toHaveValue(3000);
-    const activate = screen.getByRole('button',{name:'Adicionar e ativar'});
+    const activate = screen.getByRole('button',{name:'Add and enable'});
     await waitFor(()=>expect(activate).toBeEnabled());
     await userEvent.click(activate);
-    await screen.findByRole('button',{name:'Desabilitar 10.42.0.9:22'});
+    await screen.findByRole('button',{name:'Disable 10.42.0.9:22'});
     expect(writes).toHaveLength(1);
   });
 
@@ -121,34 +121,34 @@ describe('Disponibilidade Inventory',()=>{
 
       renderApp('/inventory/'+resource.id);
       await tick(0);
-      fireEvent.click(screen.getByRole('button',{name:'Adicionar check TCP'}));
+      fireEvent.click(screen.getByRole('button',{name:'Add TCP check'}));
       await tick(0);
-      const add=screen.getByRole('group',{name:'Novo check TCP'});
-      expect(within(add).getByLabelText('Associação IPv4')).toBeDisabled();
-      expect(within(add).getByRole('button',{name:'Adicionar e ativar'})).toBeDisabled();
+      const add=screen.getByRole('group',{name:'New TCP check'});
+      expect(within(add).getByLabelText('IPv4 association')).toBeDisabled();
+      expect(within(add).getByRole('button',{name:'Add and enable'})).toBeDisabled();
 
       const registrar=within(screen.getByRole('region',{
-        name:where==='inline'?'Registar IPv4 para o check':'Identificadores',
+        name:where==='inline'?'Register IPv4 for the check':'Identifiers',
       }));
-      fireEvent.change(registrar.getByLabelText('Endereço IPv4'),{target:{value:identifier.normalized_value}});
-      fireEvent.change(registrar.getByLabelText('Namespace lógico'),{target:{value:'lab'}});
-      const register=registrar.getByRole('button',{name:where==='inline'?'Registar IPv4':'Adicionar IPv4'});
+      fireEvent.change(registrar.getByLabelText('IPv4 address'),{target:{value:identifier.normalized_value}});
+      fireEvent.change(registrar.getByLabelText('Logical namespace'),{target:{value:'lab'}});
+      const register=registrar.getByRole('button',{name:where==='inline'?'Register IPv4':'Add IPv4'});
       expect(register).toBeEnabled();
       fireEvent.click(register);
       await tick(0);
-      expect(within(add).getByLabelText('Associação IPv4')).toHaveValue(identifier.id);
+      expect(within(add).getByLabelText('IPv4 association')).toHaveValue(identifier.id);
       expect(within(add).getByText('10.42.0.9:22')).toBeVisible();
       expect(writes).toEqual(['registre']);
 
-      fireEvent.click(within(add).getByRole('button',{name:'Adicionar e ativar'}));
+      fireEvent.click(within(add).getByRole('button',{name:'Add and enable'}));
       await tick(0);
       const article=within(screen.getByRole('article',{name:'Check 10.42.0.9:22'}));
-      expect(article.getByText('A aguardar primeira execução')).toBeVisible();
+      expect(article.getByText('Waiting for the first check')).toBeVisible();
       expect(writes).toEqual(['registre','ativar']);
       firstResult=true;
       await tick(15_000);
-      expect(article.queryByText('A aguardar primeira execução')).not.toBeInTheDocument();
-      expect(article.getByText(/Última causa: Ligação estabelecida/)).toBeVisible();
+      expect(article.queryByText('Waiting for the first check')).not.toBeInTheDocument();
+      expect(article.getByText(/Last result reason: Connection established/)).toBeVisible();
       const lastRead=reads;
       await tick(15_000);
       expect(reads).toBe(lastRead);
@@ -168,11 +168,11 @@ describe('Disponibilidade Inventory',()=>{
       },['inventory_reader','monitoring_reader']);
       renderApp('/inventory/'+resource.id);
       await tick(0);
-      expect(screen.getByText('A aguardar primeira execução')).toBeVisible();
+      expect(screen.getByText('Waiting for the first check')).toBeVisible();
       blocked=true;
       await tick(15_000);
       const article=within(screen.getByRole('article',{name:'Check 10.42.0.9:22'}));
-      expect(article.getByText(/o worker Monitoring está parado ou sem liderança/)).toBeVisible();
+      expect(article.getByText(/The Monitoring worker is stopped or has no leader/)).toBeVisible();
       await tick(15_000);
       expect(reads).toBe(2);
     } finally { vi.useRealTimers(); }
@@ -188,94 +188,94 @@ describe('Disponibilidade Inventory',()=>{
         ? {state:'outside_scope',port:22,reason:'network'} : {state:'authorization_required',port:22}));
     renderApp('/inventory/'+resource.id);
     await openForm();
-    expect(screen.getByLabelText('Associação IPv4')).toHaveValue('');
-    await userEvent.selectOptions(screen.getByLabelText('Associação IPv4'),other.id);
-    expect(await screen.findByText(/Este IPv4 está fora do âmbito de Monitoring/)).toBeVisible();
-    expect(screen.getByRole('button',{name:'Guardar desabilitado'})).toBeDisabled();
-    expect(screen.getByRole('button',{name:'Adicionar e ativar'})).toBeDisabled();
-    expect(screen.getByRole('link',{name:'Âmbito de Monitoring por rede e portas'}))
+    expect(screen.getByLabelText('IPv4 association')).toHaveValue('');
+    await userEvent.selectOptions(screen.getByLabelText('IPv4 association'),other.id);
+    expect(await screen.findByText(/This IPv4 address is outside the controller’s Monitoring scope/)).toBeVisible();
+    expect(screen.getByRole('button',{name:'Save as disabled'})).toBeDisabled();
+    expect(screen.getByRole('button',{name:'Add and enable'})).toBeDisabled();
+    expect(screen.getByRole('link',{name:'Monitoring scope by network and port'}))
       .toHaveAttribute('href','/admin?namespace=lab#monitoring-scope');
-    await userEvent.selectOptions(screen.getByLabelText('Associação IPv4'),identifier.id);
-    await waitFor(()=>expect(screen.getByRole('button',{name:'Adicionar e ativar'})).toBeEnabled());
+    await userEvent.selectOptions(screen.getByLabelText('IPv4 association'),identifier.id);
+    await waitFor(()=>expect(screen.getByRole('button',{name:'Add and enable'})).toBeEnabled());
   });
 
   it.each(['inventory_editor','monitoring_editor','monitoring_operator'])('não assume leitura a partir de %s',async role=>{
     let reads=0;http(()=>{reads++;return json(page());},[role]);renderApp('/inventory/'+resource.id);
-    await screen.findByRole('heading',{name:resource.display_name});expect(screen.queryByRole('heading',{name:'Disponibilidade'})).not.toBeInTheDocument();expect(reads).toBe(0);
+    await screen.findByRole('heading',{name:resource.display_name});expect(screen.queryByRole('heading',{name:'Availability'})).not.toBeInTheDocument();expect(reads).toBe(0);
   });
   it('reader consulta sem comandos e operator habilita com versão sem formulário',async()=>{
     let writes=0;http((_url,options)=>{
       if(options.method==='POST'){writes++;expect(options.headers).toMatchObject({'If-Match':'"mon-check:'+check.id+':1"'});expect(JSON.parse(String(options.body))).toEqual({});return json({...check,enabled:true,row_version:2});}
       return json(page([check]));
     },['inventory_editor','monitoring_reader','monitoring_operator']);
-    renderApp('/inventory/'+resource.id);await userEvent.click(await screen.findByRole('button',{name:'Habilitar 10.42.0.9:22'}));await waitFor(()=>expect(writes).toBe(1));
-    expect(screen.queryByLabelText('Porta TCP')).not.toBeInTheDocument();
+    renderApp('/inventory/'+resource.id);await userEvent.click(await screen.findByRole('button',{name:'Enable 10.42.0.9:22'}));await waitFor(()=>expect(writes).toBe(1));
+    expect(screen.queryByLabelText('TCP port')).not.toBeInTheDocument();
   });
   it('permite a um operador autorizar sem conceder criação de checks', async () => {
     http(url => url.pathname.endsWith('/target-authorization')
       ? json({ state: 'authorization_required', port: 22 }) : json(page()),
     ['inventory_editor', 'monitoring_reader', 'monitoring_operator']);
     renderApp('/inventory/' + resource.id);
-    await userEvent.click(await screen.findByRole('button', { name: 'Autorizar um destino TCP' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Authorize a TCP target' }));
     await screen.findByRole('option', { name: '10.42.0.9 · lab' });
-    await userEvent.selectOptions(screen.getByLabelText('Associação IPv4'), identifier.id);
-    expect(await screen.findByRole('button', { name: 'Autorizar 10.42.0.9:22' })).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Guardar desabilitado' })).not.toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText('IPv4 association'), identifier.id);
+    expect(await screen.findByRole('button', { name: 'Authorize 10.42.0.9:22' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Save as disabled' })).not.toBeInTheDocument();
   });
 
   it('reader não tem edição nem habilitação',async()=>{
     http(()=>json(page([check])),['inventory_reader','monitoring_reader']);renderApp('/inventory/'+resource.id);
-    await screen.findByRole('heading',{name:'Disponibilidade'});await screen.findByText(/Estado confirmado: UNKNOWN/);
-    expect(screen.queryByRole('button',{name:/^Habilitar /})).not.toBeInTheDocument();expect(screen.queryByLabelText('Porta TCP')).not.toBeInTheDocument();
+    await screen.findByRole('heading',{name:'Availability'});await screen.findByText(/Confirmed status: UNKNOWN/);
+    expect(screen.queryByRole('button',{name:/^Enable /})).not.toBeInTheDocument();expect(screen.queryByLabelText('TCP port')).not.toBeInTheDocument();
   });
   it.each([
     ['unknown','never_observed','ready','UNKNOWN'],['up','fresh','ready','UP'],['down','fresh','ready','DOWN'],
-    ['up','stale','ready','STALE'],['up','fresh','disabled','Desabilitado'],['up','fresh','blocked_resource','Bloqueado']
+    ['up','stale','ready','STALE'],['up','fresh','disabled','Disabled'],['up','fresh','blocked_resource','Blocked']
   ])('distingue estado %s / %s / %s',async(state,freshness,operational,effective)=>{
     http(()=>json(page([{...check,confirmed_state:state,freshness,operational_condition:operational,enabled:operational!=='disabled'}])),['inventory_reader','monitoring_reader']);
-    renderApp('/inventory/'+resource.id);expect(await screen.findByText(new RegExp('Estado efetivo: '+effective))).toBeInTheDocument();
+    renderApp('/inventory/'+resource.id);expect(await screen.findByText(new RegExp('Effective status: '+effective))).toBeInTheDocument();
   });
-  it.each([['up', 'Disponível'], ['down', 'Indisponível']])('mostra o círculo %s na ficha', async (state, label) => {
+  it.each([['up', 'Available'], ['down', 'Unavailable']])('mostra o círculo %s na ficha', async (state, label) => {
     http(() => json(page([{ ...check, enabled: true, operational_condition: 'ready',
       effective_state: state, confirmed_state: state, freshness: 'fresh',
       last_result: { completed_at: '2026-12-03T17:42:00Z' } }])), ['inventory_reader', 'monitoring_reader']);
     renderApp('/inventory/' + resource.id);
-    expect(await screen.findByText(label)).toHaveAttribute('data-tone', state);
+    expect(await screen.findByText(label, { selector: '.availability-indicator' })).toHaveAttribute('data-tone', state);
   });
 
   it('mostra o círculo cinzento na ficha sem checks', async () => {
     http(() => json(page()), ['inventory_reader', 'monitoring_reader']);
     renderApp('/inventory/' + resource.id);
-    expect(await within(await screen.findByRole('region',{name:'Disponibilidade'})).findByText('Sem checks configurados.')).toHaveAttribute('data-tone','neutral');
+    expect(await within(await screen.findByRole('region',{name:'Availability'})).findByText('No checks configured.')).toHaveAttribute('data-tone','neutral');
   });
 
   it.each(['timeout','503'])('preserva rascunho após %s e consulta sem repetir POST',async kind=>{
     let writes=0;http((_url,options)=>{
       if(options.method==='POST'){writes++;if(kind==='timeout')throw new TypeError('simulated timeout');return failure(503,'monitoring_unavailable');}
       return json(page());
-    });renderApp('/inventory/'+resource.id);await openForm();await userEvent.clear(screen.getByLabelText('Porta TCP'));await userEvent.type(screen.getByLabelText('Porta TCP'),'443');
-    await waitFor(()=>expect(screen.getByRole('button',{name:'Guardar desabilitado'})).toBeEnabled());await userEvent.click(screen.getByRole('button',{name:'Guardar desabilitado'}));
-    await userEvent.click(await screen.findByRole('button',{name:'Consultar disponibilidade atual'}));
-    await waitFor(()=>expect(screen.getByRole('button',{name:'Guardar desabilitado'})).toBeEnabled());
-    expect(screen.getByLabelText('Porta TCP')).toHaveValue(443);expect(screen.getByLabelText('Associação IPv4')).toHaveValue(check.identifier_id);expect(writes).toBe(1);
+    });renderApp('/inventory/'+resource.id);await openForm();await userEvent.clear(screen.getByLabelText('TCP port'));await userEvent.type(screen.getByLabelText('TCP port'),'443');
+    await waitFor(()=>expect(screen.getByRole('button',{name:'Save as disabled'})).toBeEnabled());await userEvent.click(screen.getByRole('button',{name:'Save as disabled'}));
+    await userEvent.click(await screen.findByRole('button',{name:'Check current availability'}));
+    await waitFor(()=>expect(screen.getByRole('button',{name:'Save as disabled'})).toBeEnabled());
+    expect(screen.getByLabelText('TCP port')).toHaveValue(443);expect(screen.getByLabelText('IPv4 association')).toHaveValue(check.identifier_id);expect(writes).toBe(1);
   });
   it('edição usa PATCH e versão atual sem habilitação implícita',async()=>{
     let writes=0;http((_url,options)=>{if(options.method==='PATCH'){writes++;expect(options.headers).toMatchObject({'If-Match':'"mon-check:'+check.id+':1"'});expect(JSON.parse(String(options.body))).not.toHaveProperty('enabled');return json({...check,row_version:2});}return json(page([check]));});
-    renderApp('/inventory/'+resource.id);await userEvent.click(await screen.findByRole('button',{name:'Editar 10.42.0.9:22'}));await userEvent.click(screen.getByRole('button',{name:'Guardar configuração'}));await waitFor(()=>expect(writes).toBe(1));
+    renderApp('/inventory/'+resource.id);await userEvent.click(await screen.findByRole('button',{name:'Edit 10.42.0.9:22'}));await userEvent.click(screen.getByRole('button',{name:'Save configuration'}));await waitFor(()=>expect(writes).toBe(1));
   });
   it('histórico apresenta resultados e transições sem operações de rede',async()=>{
     http(url=>{
       if(url.pathname.endsWith('/results'))return json(page([{id:'result',check_id:check.id,technical_code:'refused',completed_at:'2026-11-19T00:00:00Z'}]));
       if(url.pathname.endsWith('/transitions'))return json(page([{id:'transition',check_id:check.id,before_state:'unknown',after_state:'down',occurred_at:'2026-11-19T00:00:00Z'}]));
       return json(page([check]));
-    });renderApp('/inventory/'+resource.id);await userEvent.click(await screen.findByRole('button',{name:'Histórico 10.42.0.9:22'}));expect(await screen.findByText(/Ligação recusada/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button',{name:'Transições'}));expect(await screen.findByText(/UNKNOWN → DOWN/)).toBeInTheDocument();
+    });renderApp('/inventory/'+resource.id);await userEvent.click(await screen.findByRole('button',{name:'History 10.42.0.9:22'}));expect(await screen.findByText(/Connection refused/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button',{name:'Transitions'}));expect(await screen.findByText(/UNKNOWN → DOWN/)).toBeInTheDocument();
   });
   it('mudar recurso elimina o rascunho anterior',async()=>{
     http(_url=>json(page([])));const other='272b1a76-a172-4314-a4fe-eef7b706bff3';
     const view=(rid:string)=><MemoryRouter><SessionProvider><ResourceAvailabilitySection resourceId={rid} archived={false}/></SessionProvider></MemoryRouter>;
-    const rendered=render(view(resource.id));await openForm();await userEvent.clear(screen.getByLabelText('Porta TCP'));await userEvent.type(screen.getByLabelText('Porta TCP'),'443');
-    rendered.rerender(view(other));await screen.findByRole('button',{name:'Adicionar check TCP'});expect(screen.queryByLabelText('Porta TCP')).not.toBeInTheDocument();
+    const rendered=render(view(resource.id));await openForm();await userEvent.clear(screen.getByLabelText('TCP port'));await userEvent.type(screen.getByLabelText('TCP port'),'443');
+    rendered.rerender(view(other));await screen.findByRole('button',{name:'Add TCP check'});expect(screen.queryByLabelText('TCP port')).not.toBeInTheDocument();
   });
 });
 
@@ -285,9 +285,9 @@ describe('MON-FUNC-01 — estado do serviço',()=>{
     const requests:RequestInit[]=[];
     http((_url,options)=>{requests.push(options);return json({...page(),service});},['inventory_reader','monitoring_reader']);
     renderApp('/inventory/'+resource.id);
-    expect(await screen.findByText(/Serviço Monitoring globalmente inativo/)).toBeInTheDocument();
-    expect(within(await screen.findByRole('region',{name:'Disponibilidade'})).getByText('Sem checks configurados.')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button',{name:'Atualizar disponibilidade'}));
+    expect(await screen.findByText(/The Monitoring service is inactive/)).toBeInTheDocument();
+    expect(within(await screen.findByRole('region',{name:'Availability'})).getByText('No checks configured.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button',{name:'Refresh availability'}));
     await waitFor(()=>expect(requests.length).toBe(2));
     expect(requests.every(r=>!r.method||r.method==='GET')).toBe(true);
   });
@@ -298,33 +298,33 @@ describe('MON-FUNC-01 — estado do serviço',()=>{
       return json({...page([{...check,enabled:writes>0,operational_condition:writes?'blocked_controller':'disabled'}]),service});
     },['inventory_editor','monitoring_reader','monitoring_operator']);
     renderApp('/inventory/'+resource.id);
-    await userEvent.click(await screen.findByRole('button',{name:'Habilitar 10.42.0.9:22'}));
-    expect(await screen.findByRole('button',{name:'Desabilitar 10.42.0.9:22'})).toBeInTheDocument();
-    expect(screen.getByText(/Serviço Monitoring globalmente inativo/)).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button',{name:'Enable 10.42.0.9:22'}));
+    expect(await screen.findByRole('button',{name:'Disable 10.42.0.9:22'})).toBeInTheDocument();
+    expect(screen.getByText(/The Monitoring service is inactive/)).toBeInTheDocument();
     expect(writes).toBe(1);
   });
   it('distingue presença de líder de READY e mostra pausa de rede',async()=>{
     http(()=>json({...page([check]),service:{...service,state:'leader_present',network_paused:true}}),['inventory_reader','monitoring_reader']);
     renderApp('/inventory/'+resource.id);
-    expect(await screen.findByText(/Liderança Monitoring observada/)).toBeInTheDocument();
-    expect(screen.getByText(/Operações de rede pausadas/)).toBeInTheDocument();
-    expect(screen.queryByText(/Serviço Monitoring globalmente inativo/)).not.toBeInTheDocument();
+    expect(await screen.findByText(/Monitoring has an active leader/)).toBeInTheDocument();
+    expect(screen.getByText(/paused network operations/)).toBeInTheDocument();
+    expect(screen.queryByText(/The Monitoring service is inactive/)).not.toBeInTheDocument();
   });
   it('API anterior sem observabilidade não prova serviço ativo ou inativo',async()=>{
     http(()=>json(page([check])),['inventory_reader','monitoring_reader']);
     renderApp('/inventory/'+resource.id);
-    expect(await screen.findByText(/Estado global do serviço Monitoring desconhecido/)).toBeInTheDocument();
+    expect(await screen.findByText(/Overall Monitoring status is unknown/)).toBeInTheDocument();
   });
   it('resposta de serviço inválida falha sem apresentar disponibilidade inventada',async()=>{
     http(()=>json({...page([check]),service:{...service,state:'READY'}}),['inventory_reader','monitoring_reader']);
     renderApp('/inventory/'+resource.id);
-    expect(await screen.findByRole('button',{name:'Tentar novamente'})).toBeInTheDocument();
-    expect(screen.queryByText(/Liderança Monitoring observada/)).not.toBeInTheDocument();
+    expect(await screen.findByRole('button',{name:'Try again'})).toBeInTheDocument();
+    expect(screen.queryByText(/Monitoring has an active leader/)).not.toBeInTheDocument();
   });
   it('mostra última verificação técnica separada da última observação válida',async()=>{
     http(()=>json({...page([{...check,last_result:{technical_code:'local_error',completed_at:'2026-11-20T14:00:00Z'},last_observation_at:null}]),service}),['inventory_reader','monitoring_reader']);
     renderApp('/inventory/'+resource.id);
-    expect(await screen.findByText(/Última verificação:.*20/)).toHaveTextContent('Última observação válida: Não disponível');
-    expect(screen.getByText(/Última causa: Erro local/)).toBeInTheDocument();
+    expect(await screen.findByText(/Last check:.*20/)).toHaveTextContent('Last valid observation: Unavailable');
+    expect(screen.getByText(/Last result reason: Local error/)).toBeInTheDocument();
   });
 });

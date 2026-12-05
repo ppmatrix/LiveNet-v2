@@ -7,16 +7,19 @@ GET /resources accepts page (default 1), per_page (default 50, maximum 100),
 resource_type, administrative_state and an exact name filter. It returns items/total/page/per_page.
 GET /resources/<id> hides nonexistent and unauthorized rows behind the same 404.
 POST /resources returns the resource and Location after resource + audit commit.
-PATCH /resources/<id> accepts the four editable fields and row_version; a stale
-version returns 409. Archive/unarchive is excluded. Editing requires a SQL scope.
+PATCH /resources/<id> accepts the editable fields and row_version in JSON or
+a multipart image update with the same fields. A stale version returns 409.
+Archive/unarchive is excluded. Editing requires a SQL scope.
 Input errors use 400/415, missing identity 401, denied permission 403, and internal
 failures a sanitized 500. No mutation retry or idempotent POST is implemented;
 a lost commit response requires reconciliation, not blind client repetition.
 """
 
+from base64 import b64decode
 from threading import Lock
 
-from flask import Blueprint, current_app, jsonify, request, url_for
+from flask import Blueprint, Response, current_app, jsonify, request, url_for
+from sqlalchemy import and_, select
 from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.orm.exc import StaleDataError
 from werkzeug.exceptions import HTTPException
@@ -25,6 +28,8 @@ from app.core.database import create_database_engine, create_session_factory
 from app.security.errors import SecurityError
 from app.inventory.access import DenyInventoryAccess, InventoryIdentity
 from app.inventory import network_links, service
+from app.inventory.images import IMAGE_ATTRIBUTE, MAX_UPLOAD_BYTES, InvalidImage, encode_image
+from app.inventory.models import Resource
 from app.inventory.schemas import (
     InventoryValidationError, serialize_resource, validate_creation,
     validate_query, validate_resource_id, validate_update,
@@ -148,6 +153,21 @@ def get_resource(resource_id):
                 raise InventoryHTTPError(404, "not_found", "Recurso não encontrado.")
             payload = serialize_resource(resource)
     return jsonify(payload)
+
+
+@inventory_bp.get("/resources/<resource_id>/image")
+def get_resource_image(resource_id):
+    dependencies, identity = _caller()
+    scope = _read_scope(dependencies, identity)
+    identifier = validate_resource_id(resource_id)
+    with dependencies.open_session() as session, session.begin():
+        image = session.scalar(select(Resource.attributes[IMAGE_ATTRIBUTE].as_string())
+                               .where(scope, Resource.id == identifier))
+    if not image:
+        raise InventoryHTTPError(404, "not_found", "Resource image not found.")
+    return Response(b64decode(image), mimetype="image/webp", headers={
+        "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+    })
 
 
 @inventory_bp.get("/map")
@@ -373,9 +393,13 @@ def update_resource(resource_id):
     if not isinstance(scope, ColumnElement):
         raise RuntimeError("Invalid edit scope integration")
     identifier = validate_resource_id(resource_id)
-    if not request.is_json:
-        raise InventoryHTTPError(415, "unsupported_media_type", "É necessário application/json.")
-    data = validate_update(request.get_json())
+    if request.mimetype == "multipart/form-data":
+        scope = and_(scope, _read_scope(dependencies, identity))
+        data = _validate_image_update()
+    elif request.is_json:
+        data = validate_update(request.get_json())
+    else:
+        raise InventoryHTTPError(415, "unsupported_media_type", "Expected JSON or multipart form data.")
     with dependencies.open_session() as session:
         with session.begin():
             resource = service.update_resource(session, scope, identifier, data, identity)
@@ -383,6 +407,30 @@ def update_resource(resource_id):
                 raise InventoryHTTPError(404, "not_found", "Recurso não encontrado.")
             payload = serialize_resource(resource)
     return jsonify(payload)
+
+
+def _validate_image_update():
+    request.max_content_length = MAX_UPLOAD_BYTES
+    request.max_form_parts = 3
+    if (set(request.form) - {"resource", "remove_image"} or set(request.files) - {"image"}
+            or len(request.form.getlist("resource")) != 1
+            or len(request.form.getlist("remove_image")) > 1
+            or len(request.files.getlist("image")) > 1):
+        raise InventoryValidationError("Invalid resource image request.")
+    try:
+        payload = current_app.json.loads(request.form["resource"])
+    except ValueError:
+        raise InventoryValidationError("Invalid resource data.") from None
+    data = validate_update(payload)
+    upload = request.files.get("image")
+    remove = request.form.get("remove_image")
+    if (upload is None and remove != "true") or (upload is not None and remove is not None):
+        raise InventoryValidationError("Choose an image to upload or remove the current image.")
+    try:
+        data.setdefault("attributes", {})[IMAGE_ATTRIBUTE] = encode_image(upload) if upload is not None else None
+    except InvalidImage as error:
+        raise InventoryHTTPError(400, "invalid_image", str(error)) from None
+    return data
 
 
 # Register once at module import, before any Flask application is constructed.

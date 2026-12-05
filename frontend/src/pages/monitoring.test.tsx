@@ -48,22 +48,22 @@ describe('visão global de Monitoring', () => {
   it('mostra resumo, worker, autorização, histórico e ligação para Disponibilidade', async () => {
     http(() => json(data));
     renderPage();
-    expect(await screen.findByText('Worker ativo · liderança detetada')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Monitorização' })).toHaveAttribute('href', '/monitoring');
-    expect(document.querySelector('.workspace-name')).toHaveTextContent('Monitorização');
-    expect(screen.getByText('Total de checks').nextElementSibling).toHaveTextContent('2');
-    const table = within(screen.getByRole('table', { name: 'Checks configurados' }));
-    expect(table.getByRole('cell', { name: 'Habilitado' })).toBeInTheDocument();
-    expect(table.getByRole('cell', { name: 'Autorizado' })).toBeInTheDocument();
-    expect(table.getByRole('cell', { name: 'Não autorizado' })).toBeInTheDocument();
+    expect(await screen.findByText('Worker active · leader detected')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Monitoring' })).toHaveAttribute('href', '/monitoring');
+    expect(document.querySelector('.workspace-name')).toHaveTextContent('Monitoring');
+    expect(screen.getByText('Total checks').nextElementSibling).toHaveTextContent('2');
+    const table = within(screen.getByRole('table', { name: 'Configured checks' }));
+    expect(table.getByRole('cell', { name: 'Enabled' })).toBeInTheDocument();
+    expect(table.getByRole('cell', { name: 'Authorized' })).toBeInTheDocument();
+    expect(table.getByRole('cell', { name: 'Unauthorized' })).toBeInTheDocument();
     expect(table.getByRole('cell', { name: '0 ms' })).toBeInTheDocument();
-    const events = within(screen.getByRole('region', { name: 'Eventos recentes' }));
-    expect(events.getByText('Indisponibilidade')).toBeInTheDocument();
-    expect(events.getByText('Recuperação')).toBeInTheDocument();
+    const events = within(screen.getByRole('region', { name: 'Recent events' }));
+    expect(events.getByText('Outage')).toBeInTheDocument();
+    expect(events.getByText('Recovery')).toBeInTheDocument();
     const link = within(table.getByRole('row', { name: /10\.42\.0\.9:443/ })).getByRole('link', { name: resource.display_name });
     expect(link).toHaveAttribute('href', '/inventory/' + resource.id + '#disponibilidade');
     await userEvent.click(link);
-    expect(await screen.findByRole('region', { name: 'Disponibilidade' })).toHaveAttribute('id', 'disponibilidade');
+    expect(await screen.findByRole('region', { name: 'Availability' })).toHaveAttribute('id', 'disponibilidade');
   });
 
   it('apresenta erro, permite atualizar e mostra estados vazios', async () => {
@@ -72,16 +72,16 @@ describe('visão global de Monitoring', () => {
       json({ ...data, items: [], total: 0, events: [], summary: Object.fromEntries(Object.keys(data.summary).map(key => [key, 0])) }));
     renderPage();
     expect(await screen.findByRole('alert')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Atualizar' }));
-    expect(await screen.findByText('Sem checks configurados')).toBeInTheDocument();
-    expect(screen.getByText('Sem eventos de indisponibilidade ou recuperação.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByText('No checks configured')).toBeInTheDocument();
+    expect(screen.getByText('No outage or recovery events.')).toBeInTheDocument();
   });
 
   it('explica quando um check habilitado não está autorizado a executar', async () => {
     http(() => json({ ...data, items: [{ ...check, authorized: false }] }));
     renderPage();
-    expect(await screen.findByText('Não executável · destino não autorizado')).toBeInTheDocument();
-    expect(screen.getByRole('cell', { name: 'Habilitado' })).toBeInTheDocument();
+    expect(await screen.findByText('Cannot run · target unauthorized')).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'Enabled' })).toBeInTheDocument();
   });
 
   it('atualiza periodicamente só por GET e termina a consulta ao sair', async () => {
@@ -97,12 +97,12 @@ describe('visão global de Monitoring', () => {
     const view = renderPage();
     const tick = async (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
     await tick(0);
-    expect(screen.getByText('Worker ativo · liderança detetada')).toBeInTheDocument();
+    expect(screen.getByText('Worker active · leader detected')).toBeInTheDocument();
     expect(reads).toBe(1);
     await tick(15_000);
-    expect(screen.getByText('Worker parado · sem liderança')).toBeInTheDocument();
-    expect(screen.getByText('Não executável · worker parado')).toBeInTheDocument();
-    expect(screen.getByText('Por confirmar')).toBeInTheDocument();
+    expect(screen.getByText('Worker stopped · no leader')).toBeInTheDocument();
+    expect(screen.getByText('Cannot run · worker stopped')).toBeInTheDocument();
+    expect(screen.getByText('Unconfirmed')).toBeInTheDocument();
     expect(reads).toBe(2);
     view.unmount();
     await tick(15_000);

@@ -1,4 +1,4 @@
-import { invalidResponse, isRecord, request } from './client';
+import { apiUrl, invalidResponse, isRecord, request } from './client';
 import type { Resource, ResourceDetails, ResourcePage } from './contracts';
 import { getCsrf } from './auth';
 
@@ -13,10 +13,35 @@ export async function createResource(data: ResourceInput): Promise<Resource> {
   return parseResource(await request('/inventory/resources', { method: 'POST', body: data, csrf: await getCsrf() }));
 }
 
-export async function updateResource(id: string, data: ResourceInput, version: number): Promise<Resource> {
-  return parseResource(await request('/inventory/resources/' + encodeURIComponent(id), {
-    method: 'PATCH', body: { ...data, row_version: version }, csrf: await getCsrf(),
-  }));
+export async function updateResource(id: string, data: ResourceInput, version: number, image?: File | null): Promise<Resource> {
+  const values = { ...data, row_version: version };
+  let body: Record<string, unknown> | FormData = values;
+  if (image !== undefined) {
+    const form = new FormData();
+    form.set('resource', JSON.stringify(values));
+    if (image === null) form.set('remove_image', 'true');
+    else form.set('image', image);
+    body = form;
+  }
+  return parseResource(await request(resourcePath(id), { method: 'PATCH', body, csrf: await getCsrf() }));
+}
+
+function resourcePath(id: string) {
+  return '/inventory/resources/' + encodeURIComponent(id);
+}
+
+export function resourceImageUrl(id: string) {
+  return apiUrl(resourcePath(id) + '/image').href;
+}
+
+export function validResourceLink(value: string) {
+  if (!/^https?:\/\/[^/?#@%]+(?:[/?#]|$)/i.test(value) || /[\s\\\u0000-\u001f\u007f]/u.test(value)) return false;
+  try {
+    const url = new URL(value);
+    return Boolean(url.hostname) && !url.username && !url.password;
+  } catch {
+    return false;
+  }
 }
 
 function manualPower(value: unknown) {
@@ -37,7 +62,9 @@ export function parseResource(data: unknown): Resource {
       || !nullableString(data.archived_at) || !Number.isSafeInteger(data.row_version)
       || (data.row_version as number) < 1) return invalidResponse();
   if ((data.notes !== undefined && !nullableString(data.notes))
-      || (data.ssh_alias !== undefined && !nullableString(data.ssh_alias))) return invalidResponse();
+      || (data.ssh_alias !== undefined && !nullableString(data.ssh_alias))
+      || (data.link != null && (typeof data.link !== 'string' || !validResourceLink(data.link)))
+      || (data.has_image !== undefined && typeof data.has_image !== 'boolean')) return invalidResponse();
   return { ...data, manual_power: manualPower(data.manual_power) } as unknown as Resource;
 }
 
@@ -180,7 +207,7 @@ export async function approveProxmoxCandidates(items: ProxmoxGuestApproval[], to
   return { items: approvals, topology: parseTopologyResult(data.topology) };
 }
 
-export type MapResource = Pick<Resource, 'id' | 'display_name' | 'resource_type' | 'manual_power'>;
+export type MapResource = Pick<Resource, 'id' | 'display_name' | 'resource_type' | 'manual_power' | 'has_image'>;
 export type MapRelation = 'hosts' | 'member_of' | 'connected_to';
 export interface MapEdge {
   parent_id: string;
@@ -197,9 +224,10 @@ export async function getInventoryMap(signal?: AbortSignal): Promise<InventoryMa
   if (!isRecord(data) || !Array.isArray(data.resources) || !Array.isArray(data.edges)) return invalidResponse();
   const resources: MapResource[] = data.resources.map(resource => {
     if (!isRecord(resource) || typeof resource.id !== 'string'
-        || typeof resource.display_name !== 'string' || typeof resource.resource_type !== 'string') return invalidResponse();
+        || typeof resource.display_name !== 'string' || typeof resource.resource_type !== 'string'
+        || (resource.has_image !== undefined && typeof resource.has_image !== 'boolean')) return invalidResponse();
     return { id: resource.id, display_name: resource.display_name, resource_type: resource.resource_type,
-      manual_power: manualPower(resource.manual_power) };
+      manual_power: manualPower(resource.manual_power), has_image: resource.has_image === true };
   });
   const ids = new Set(resources.map(resource => resource.id));
   const edges: MapEdge[] = data.edges.map(edge => {

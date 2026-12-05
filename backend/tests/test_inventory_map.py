@@ -349,3 +349,68 @@ def test_tensorcore_network_write_reuses_and_replaces_manual_links(api, monkeypa
         assert sql(c,"""SELECT count(*), count(valid_until) FROM inventory.resource_relations
             WHERE source_resource_id=:r AND target_resource_id=:n""",r=tensor,n=lan).one()==(1,1)
         assert sql(c,"SELECT count(*) FROM audit.events WHERE action='inventory.network_link.updated'").scalar_one()==2
+
+
+def test_resource_media_is_versioned_scoped_and_omitted_from_json(api, monkeypatch):
+    from io import BytesIO
+
+    from PIL import Image
+
+    client = api.login('isolated')
+    path = f'/api/v1/inventory/resources/{api.s.rid}'
+    image_path = path + '/image'
+    before = client.get(path, base_url=ORIGIN).json
+    assert before['link'] is None and not before['has_image']
+    assert client.get(image_path, base_url=ORIGIN).status_code == 404
+
+    def patch(version, link, **parts):
+        data = {field: before[field] for field in
+                ('resource_type', 'display_name', 'description', 'administrative_state')}
+        data.update(row_version=version, link=link)
+        headers = {'Origin': ORIGIN, 'X-CSRF-Token': csrf(client)}
+        if parts:
+            return client.patch(path, base_url=ORIGIN, headers=headers, content_type='multipart/form-data',
+                                data=dict(resource=json.dumps(data), **parts))
+        return client.patch(path, base_url=ORIGIN, headers=headers, json=data)
+
+    def upload(size, color):
+        stream = BytesIO()
+        Image.new('RGB', size, color).save(stream, format='PNG')
+        stream.seek(0)
+        return stream, 'photo.png'
+
+    link = 'http://nas.lab:8080/#status'
+    saved = patch(before['row_version'], link, image=upload((20, 40), 'red'))
+    assert saved.status_code == 200
+    assert saved.json['link'] == link and saved.json['has_image']
+    assert saved.json['attributes'] == before['attributes']
+    map_item, = client.get('/api/v1/inventory/map', base_url=ORIGIN).json['resources']
+    assert map_item['has_image'] is True
+
+    original = client.get(image_path, base_url=ORIGIN)
+    assert original.mimetype == 'image/webp'
+    assert 'no-store' in original.headers['Cache-Control']
+    assert original.headers['X-Content-Type-Options'] == 'nosniff'
+    assert api.app.test_client().get(image_path, base_url=ORIGIN).status_code == 401
+    assert api.client.get(image_path, base_url=ORIGIN).status_code == 403
+    with monkeypatch.context() as denied:
+        denied.setattr(api.app.extensions['inventory'].access, 'read_scope',
+                       lambda _: Resource.id != api.s.rid)
+        assert client.get(image_path, base_url=ORIGIN).status_code == 404
+
+    version = saved.json['row_version']
+    assert patch(version, 'javascript:alert(1)').status_code == 400
+    assert patch(version, link, image=(BytesIO(b'invalid'), 'fake.png')).json['error']['code'] == 'invalid_image'
+    assert patch(version, link, image=upload((4097, 1), 'red')).status_code == 400
+    assert patch(version, link, image=(BytesIO(bytes(769 * 1024)), 'large.png')).status_code == 400
+    assert patch(before['row_version'], link, image=upload((30, 60), 'blue')).status_code == 409
+    assert client.get(image_path, base_url=ORIGIN).data == original.data
+
+    replaced = patch(version, link, image=upload((30, 60), 'blue'))
+    assert replaced.status_code == 200
+    with Image.open(BytesIO(client.get(image_path, base_url=ORIGIN).data)) as image:
+        assert image.size == (30, 60)
+    removed = patch(replaced.json['row_version'], None, remove_image='true')
+    assert removed.status_code == 200
+    assert removed.json['link'] is None and not removed.json['has_image']
+    assert client.get(image_path, base_url=ORIGIN).status_code == 404

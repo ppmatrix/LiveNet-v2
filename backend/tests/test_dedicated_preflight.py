@@ -99,7 +99,7 @@ def test_hash_lock_covers_exact_candidate_set():
         if line and not line.startswith('#'):
             match=re.fullmatch(r'([\w-]+)==([\w.]+) --hash=sha256:([0-9a-f]{64})',line)
             assert match;locked[match[1].lower().replace('_','-')]=match[2]
-    assert pins==locked and len(locked)==15
+    assert pins==locked and len(locked)==16
 
 
 def tls_candidate(candidate):

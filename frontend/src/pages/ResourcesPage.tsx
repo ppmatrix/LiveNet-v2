@@ -34,48 +34,48 @@ export function ResourcesPage() {
   const data = result.status === 'success' ? result.data : null;
   const totalPages = data ? Math.max(1, Math.ceil(data.total / data.per_page)) : 1;
   return <>
-    <div className="page-heading"><div><p className="eyebrow">RECURSOS</p><h1>Inventário</h1>
-      <p className="muted">Consulte os recursos e o seu contexto administrativo.</p></div>
-      <div className="page-actions"><Link className="button button-secondary" to="/inventory/map">Mapa</Link>
+    <div className="page-heading"><div><p className="eyebrow">RESOURCES</p><h1>Inventory</h1>
+      <p className="muted">Browse resources and their administrative details.</p></div>
+      <div className="page-actions"><Link className="button button-secondary" to="/inventory/map">Map</Link>
         {session.user?.roles.some(role => role === 'inventory_editor' || role === 'inventory_reader') &&
-          <Link className="button button-secondary" to="/inventory/proxmox">Consultar Proxmox</Link>}
-        {canEdit && <Link className="button" to="/inventory/new">Adicionar recurso</Link>}
-        {data && <div className="total-count"><strong>{data.total}</strong><span>recursos encontrados</span></div>}</div>
+          <Link className="button button-secondary" to="/inventory/proxmox">View Proxmox</Link>}
+        {canEdit && <Link className="button" to="/inventory/new">Add resource</Link>}
+        {data && <div className="total-count"><strong>{data.total}</strong><span>resources found</span></div>}</div>
     </div>
-    <section className="surface" aria-label="Recursos do inventário">
-      <div className="filters"><div><label htmlFor="resource-type">Tipo de recurso</label>
+    <section className="surface" aria-label="Inventory resources">
+      <div className="filters"><div><label htmlFor="resource-type">Resource type</label>
         <select id="resource-type" value={resourceType} onChange={event => change('resource_type', event.target.value)}>
-          <option value="">Todos os tipos</option>{Object.entries(resourceTypes).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          <option value="">All types</option>{Object.entries(resourceTypes).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select></div>
-        <div><label htmlFor="administrative-state">Estado administrativo</label>
+        <div><label htmlFor="administrative-state">Administrative status</label>
           <select id="administrative-state" value={administrativeState} onChange={event => change('administrative_state', event.target.value)}>
-            <option value="">Todos os estados</option>{Object.entries(administrativeStates).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+            <option value="">All statuses</option>{Object.entries(administrativeStates).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select></div>
-        <div className="page-size"><label htmlFor="per-page">Por página</label>
+        <div className="page-size"><label htmlFor="per-page">Per page</label>
           <select id="per-page" value={perPage} onChange={event => change('per_page', event.target.value)}>
             {[...new Set([25, 50, 100, perPage])].sort((a, b) => a - b).map(value => <option key={value} value={value}>{value}</option>)}
           </select></div>
       </div>
-      {result.status === 'loading' && <Loading label="A carregar os recursos…" />}
+      {result.status === 'loading' && <Loading label="Loading resources…" />}
       {result.status === 'error' && <div className="surface-message"><ErrorNotice message={errorMessage(result.error)}
         retry={result.error instanceof ApiError && result.error.status === 403 ? undefined : retry} /></div>}
       {data && <>
         {data.items.length === 0 ? <div className="empty-state"><span className="empty-icon" aria-hidden="true">▦</span>
-          <h2>Nenhum recurso encontrado</h2><p>Não existem recursos nesta página com os filtros selecionados.</p></div>
-          : <div className="table-scroll"><table><caption className="sr-only">Recursos inventariados</caption>
-            <thead><tr><th scope="col">Nome</th><th scope="col">Tipo</th><th scope="col">Estado administrativo</th><th scope="col">Identificador</th></tr></thead>
+          <h2>No resources found</h2><p>No resources on this page match the selected filters.</p></div>
+          : <div className="table-scroll"><table><caption className="sr-only">Inventory resources</caption>
+            <thead><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Administrative status</th><th scope="col">Identifier</th></tr></thead>
             <tbody>{data.items.map(resource => <tr key={resource.id}>
               <td><Link className="resource-link" to={'/inventory/' + encodeURIComponent(resource.id)}>{resource.display_name}<span aria-hidden="true"> ↗</span></Link></td>
               <td><ResourceKind value={resource.resource_type} /></td>
               <td><ResourceState value={resource.administrative_state} /></td><td className="identifier">{resource.id}</td>
             </tr>)}</tbody>
           </table></div>}
-        <div className="pagination"><p>Página <strong>{data.page}</strong> de {totalPages} · {data.total} recursos</p>
-          <div><button className="button button-secondary button-small" disabled={data.page <= 1} onClick={() => change('page', String(data.page - 1))}>Anterior</button>
-            <button className="button button-secondary button-small" disabled={data.page >= totalPages} onClick={() => change('page', String(data.page + 1))}>Seguinte</button></div>
+        <div className="pagination"><p>Page <strong>{data.page}</strong> of {totalPages} · {data.total} resources</p>
+          <div><button className="button button-secondary button-small" disabled={data.page <= 1} onClick={() => change('page', String(data.page - 1))}>Previous</button>
+            <button className="button button-secondary button-small" disabled={data.page >= totalPages} onClick={() => change('page', String(data.page + 1))}>Next</button></div>
         </div>
       </>}
     </section>
-    <p className="context-note">O estado administrativo não indica a disponibilidade operacional do recurso.</p>
+    <p className="context-note">Availability is tracked separately from administrative status.</p>
   </>;
 }

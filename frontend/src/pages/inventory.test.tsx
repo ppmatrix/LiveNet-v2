@@ -19,14 +19,14 @@ describe('inventário e detalhe', () => {
     mockHttp();
     renderApp();
     const link = await screen.findByRole('link', { name: /Router do laboratório/ });
-    expect(screen.getByRole('columnheader', { name: 'Estado administrativo' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Administrative status' })).toBeInTheDocument();
     expect(screen.getByText(resource.id)).toBeInTheDocument();
-    expect(screen.getByRole('cell', { name: 'Ativo' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'Active' })).toBeInTheDocument();
     await userEvent.click(link);
     await screen.findByRole('heading', { name: resource.display_name });
     expect(screen.getByText(resource.description!)).toBeInTheDocument();
-    expect(screen.getByText('Sem atributos adicionais.')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '← Voltar ao inventário' })).toHaveAttribute('href', '/inventory');
+    expect(screen.getByText('No additional attributes.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '← Back to Inventory' })).toHaveAttribute('href', '/inventory');
   });
 
   it('pagina com page/per_page e respeita a página devolvida', async () => {
@@ -35,10 +35,10 @@ describe('inventário e detalhe', () => {
     })));
     renderApp();
     await screen.findByRole('link', { name: /Router do laboratório/ });
-    expect(screen.getByRole('button', { name: 'Anterior' })).toBeDisabled();
-    await userEvent.click(screen.getByRole('button', { name: 'Seguinte' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Seguinte' })).toBeDisabled());
-    expect(screen.getByRole('button', { name: 'Anterior' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled());
+    expect(screen.getByRole('button', { name: 'Previous' })).toBeEnabled();
     const last = fetchMock.mock.calls.at(-1)!;
     expect(new URL(String(last[0])).searchParams.get('page')).toBe('2');
     expect(new URL(String(last[0])).searchParams.get('per_page')).toBe('50');
@@ -50,9 +50,9 @@ describe('inventário e detalhe', () => {
     })));
     renderApp('/inventory?page=2&per_page=50');
     await screen.findByRole('link', { name: /Router do laboratório/ });
-    await userEvent.selectOptions(screen.getByLabelText('Tipo de recurso'), 'network_device');
+    await userEvent.selectOptions(screen.getByLabelText('Resource type'), 'network_device');
     await waitFor(() => expect(new URL(String(fetchMock.mock.calls.at(-1)![0])).searchParams.get('resource_type')).toBe('network_device'));
-    await userEvent.selectOptions(screen.getByLabelText('Estado administrativo'), 'maintenance');
+    await userEvent.selectOptions(screen.getByLabelText('Administrative status'), 'maintenance');
     await waitFor(() => expect(new URL(String(fetchMock.mock.calls.at(-1)![0])).searchParams.get('administrative_state')).toBe('maintenance'));
     const params = new URL(String(fetchMock.mock.calls.at(-1)![0])).searchParams;
     expect(params.get('page')).toBe('1');
@@ -63,51 +63,51 @@ describe('inventário e detalhe', () => {
   it('permite escolher dimensão de página até 100', async () => {
     const fetchMock = inventoryHttp(url => json(page([], { per_page: Number(url.searchParams.get('per_page')) })));
     renderApp();
-    await screen.findByRole('heading', { name: 'Nenhum recurso encontrado' });
-    await userEvent.selectOptions(screen.getByLabelText('Por página'), '100');
+    await screen.findByRole('heading', { name: 'No resources found' });
+    await userEvent.selectOptions(screen.getByLabelText('Per page'), '100');
     await waitFor(() => expect(new URL(String(fetchMock.mock.calls.at(-1)![0])).searchParams.get('per_page')).toBe('100'));
   });
 
   it('mostra lista vazia sem inventar recursos', async () => {
     inventoryHttp(() => json(page([])));
     renderApp();
-    await screen.findByRole('heading', { name: 'Nenhum recurso encontrado' });
+    await screen.findByRole('heading', { name: 'No resources found' });
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Seguinte' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
   });
 
   it('mostra loading enquanto aguarda a listagem', async () => {
     let finish: ((value: Response) => void) | undefined;
     inventoryHttp(() => new Promise<Response>(resolve => { finish = resolve; }));
     renderApp();
-    expect(await screen.findByText('A carregar os recursos…')).toBeInTheDocument();
+    expect(await screen.findByText('Loading resources…')).toBeInTheDocument();
     finish?.(json(page([])));
-    await screen.findByRole('heading', { name: 'Nenhum recurso encontrado' });
+    await screen.findByRole('heading', { name: 'No resources found' });
   });
 
   it('limpa a sessão quando a API devolve 401', async () => {
     inventoryHttp(() => failure(401, 'unauthenticated'));
     renderApp();
-    await screen.findByRole('heading', { name: 'Iniciar sessão' });
-    expect(screen.getByRole('alert')).toHaveTextContent('sessão terminou');
+    await screen.findByRole('heading', { name: 'Sign in' });
+    expect(screen.getByRole('alert')).toHaveTextContent('session has ended');
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 
   it('mostra acesso negado para 403 sem inventar uma lista vazia', async () => {
     inventoryHttp(() => failure(403, 'forbidden'));
     renderApp();
-    expect(await screen.findByRole('alert')).toHaveTextContent('Não tem permissão');
-    expect(screen.queryByText('Nenhum recurso encontrado')).not.toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('You do not have permission');
+    expect(screen.queryByText('No resources found')).not.toBeInTheDocument();
   });
 
   it('trata falha de rede na listagem e repete só quando solicitado', async () => {
     let available = false;
     const fetchMock = inventoryHttp(() => available ? json(page()) : Promise.reject(new TypeError('network')));
     renderApp();
-    expect(await screen.findByRole('alert')).toHaveTextContent('contactar o servidor');
+    expect(await screen.findByRole('alert')).toHaveTextContent('reach the server');
     expect(fetchMock).toHaveBeenCalledTimes(3);
     available = true;
-    await userEvent.click(screen.getByRole('button', { name: 'Tentar novamente' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await screen.findByRole('link', { name: /Router do laboratório/ });
     expect(fetchMock).toHaveBeenCalledTimes(4);
   });
@@ -116,7 +116,7 @@ describe('inventário e detalhe', () => {
     inventoryHttp(() => failure(status, status === 404 ? 'not_found' : 'forbidden'));
     renderApp('/inventory/' + resource.id);
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent(status === 404 ? 'não encontrado' : status === 403 ? 'Não tem permissão' : 'indisponível');
+    expect(alert).toHaveTextContent(status === 404 ? 'not found' : status === 403 ? 'You do not have permission' : 'unavailable');
     expect(screen.queryByText(resource.description!)).not.toBeInTheDocument();
     expect(screen.queryByText(/Texto interno/)).not.toBeInTheDocument();
   });
@@ -130,14 +130,14 @@ describe('inventário e detalhe', () => {
     expect(document.querySelector('main script')).toBeNull();
     expect(document.querySelector('main img')).toBeNull();
     expect(screen.getByText(/"nested"/)).toBeInTheDocument();
-    expect(screen.getByText('Não disponível')).toBeInTheDocument();
-    expect(screen.getByText('Criado em')).toBeInTheDocument();
+    expect(screen.getByText('Unavailable')).toBeInTheDocument();
+    expect(screen.getByText('Created at')).toBeInTheDocument();
   });
 
   it('recusa uma resposta de inventário incompatível', async () => {
     inventoryHttp(() => json({ items: [{}], total: 1, page: 1, per_page: 50 }));
     renderApp();
-    expect(await screen.findByRole('alert')).toHaveTextContent('resposta incompatível');
+    expect(await screen.findByRole('alert')).toHaveTextContent('unexpected response');
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 
@@ -150,10 +150,10 @@ describe('inventário e detalhe', () => {
   it('mostra as áreas operacionais e reserva Administração ao administrador', async () => {
     mockHttp();
     renderApp();
-    await screen.findByRole('heading', { name: 'Inventário' });
-    expect(screen.getByRole('link', { name: 'Monitorização' })).toHaveAttribute('href', '/monitoring');
-    expect(screen.getByRole('link', { name: 'Alertas e Eventos' })).toHaveAttribute('href', '/alerts');
-    expect(screen.queryByRole('link', { name: 'Administração' })).not.toBeInTheDocument();
+    await screen.findByRole('heading', { name: 'Inventory' });
+    expect(screen.getByRole('link', { name: 'Monitoring' })).toHaveAttribute('href', '/monitoring');
+    expect(screen.getByRole('link', { name: 'Alerts and Events' })).toHaveAttribute('href', '/alerts');
+    expect(screen.queryByRole('link', { name: 'Administration' })).not.toBeInTheDocument();
   });
 
   it('cancela a consulta anterior quando os filtros mudam', async () => {
@@ -164,9 +164,9 @@ describe('inventário e detalhe', () => {
       return new Promise<Response>(() => {});
     });
     renderApp();
-    await screen.findByText('A carregar os recursos…');
-    await userEvent.selectOptions(screen.getByLabelText('Tipo de recurso'), 'service');
-    await screen.findByRole('heading', { name: 'Nenhum recurso encontrado' });
+    await screen.findByText('Loading resources…');
+    await userEvent.selectOptions(screen.getByLabelText('Resource type'), 'service');
+    await screen.findByRole('heading', { name: 'No resources found' });
     expect(signals[0]?.aborted).toBe(true);
   });
 
@@ -190,9 +190,9 @@ describe('inventário e detalhe', () => {
     });
 
     renderApp();
-    await screen.findByText('A carregar os recursos…');
+    await screen.findByText('Loading resources…');
     await waitFor(() => expect(oldSignal?.aborted).toBe(false));
-    await userEvent.selectOptions(screen.getByLabelText('Tipo de recurso'), 'service');
+    await userEvent.selectOptions(screen.getByLabelText('Resource type'), 'service');
     expect(oldSignal?.aborted).toBe(true);
 
     await act(async () => { finishCurrent(json(page([currentResource]))); });
@@ -208,8 +208,8 @@ describe('inventário e detalhe', () => {
     expect(screen.queryByRole('link', { name: /Router do laboratório/ })).not.toBeInTheDocument();
     expect(screen.queryByText(resource.id)).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.queryByText('A carregar os recursos…')).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Tipo de recurso')).toHaveValue('service');
-    expect(screen.getByRole('button', { name: 'Seguinte' })).toBeDisabled();
+    expect(screen.queryByText('Loading resources…')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Resource type')).toHaveValue('service');
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
   });
 });

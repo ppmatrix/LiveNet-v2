@@ -45,7 +45,7 @@ describe('cliente HTTP', () => {
   it('trata falha de rede sem expor a mensagem original', async () => {
     mockHttp(() => Promise.reject(new Error('private-driver-message')));
     try { await request('/auth/me'); } catch (error) {
-      expect(errorMessage(error)).toContain('contactar o servidor');
+      expect(errorMessage(error)).toContain('reach the server');
       expect(String(error)).not.toContain('private-driver-message');
     }
   });

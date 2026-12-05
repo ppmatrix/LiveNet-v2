@@ -8,8 +8,8 @@ export function ResourceState({ value }: { value: string }) {
 }
 
 export function formatDate(value: string | null): string {
-  if (!value) return 'Não disponível';
+  if (!value) return 'Unavailable';
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? 'Não disponível'
-    : new Intl.DateTimeFormat('pt-PT', { dateStyle: 'medium', timeStyle: 'short' }).format(date);
+  return Number.isNaN(date.getTime()) ? 'Unavailable'
+    : new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' }).format(date);
 }

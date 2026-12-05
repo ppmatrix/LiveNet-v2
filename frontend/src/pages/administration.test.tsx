@@ -38,19 +38,19 @@ describe('Administração', () => {
       return json(operations);
     });
     renderApp('/admin');
-    expect(await screen.findByText('Ativo · liderança observada')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Administração' })).toHaveAttribute('href', '/admin');
-    const services = within(screen.getByRole('region', { name: 'Serviços' }));
-    for (const label of ['HTTPS DEV', 'A responder', 'Pronto', 'Modo controlled']) {
+    expect(await screen.findByText('Active · leader detected')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Administration' })).toHaveAttribute('href', '/admin');
+    const services = within(screen.getByRole('region', { name: 'Services' }));
+    for (const label of ['HTTPS DEV', 'Responding', 'Ready', 'Mode controlled']) {
       expect(services.getByText(label)).toBeInTheDocument();
     }
     expect(screen.getByText('711b41d')).toBeInTheDocument();
-    expect(within(screen.getByRole('region', { name: 'Destinos autorizados de Monitoring' }))
+    expect(within(screen.getByRole('region', { name: 'Authorized Monitoring targets' }))
       .getByText('10.10.77.160:443')).toBeInTheDocument();
-    const table = within(await screen.findByRole('table', { name: 'Configuração dos checks' }));
+    const table = within(await screen.findByRole('table', { name: 'Check configuration' }));
     expect(table.getByRole('link', { name: resource.display_name }))
       .toHaveAttribute('href', '/inventory/' + resource.id + '#disponibilidade');
-    expect(table.getByRole('cell', { name: 'Habilitado' })).toBeInTheDocument();
+    expect(table.getByRole('cell', { name: 'Enabled' })).toBeInTheDocument();
     expect(table.getByRole('cell', { name: '60 s' })).toBeInTheDocument();
     expect(table.getByRole('cell', { name: '3000 ms' })).toBeInTheDocument();
   });
@@ -65,11 +65,11 @@ describe('Administração', () => {
       return json(operations);
     });
     renderApp('/admin?namespace=lab#monitoring-scope');
-    const heading=await screen.findByRole('heading',{name:'Âmbito de Monitoring'});
+    const heading=await screen.findByRole('heading',{name:'Monitoring scope'});
     const panel=within(heading.closest('section')!);
     expect(await panel.findByText('10.42.0.0/24')).toBeVisible();
     expect(panel.getByText(/TCP 22, 443/)).toBeVisible();
-    expect(panel.getByText(/Este ecrã é de leitura/)).toBeVisible();
+    expect(panel.getByText(/This view is read-only/)).toBeVisible();
     expect(panel.queryByRole('button',{name:/Guardar/})).not.toBeInTheDocument();
   });
 
@@ -79,7 +79,7 @@ describe('Administração', () => {
         network_ports:{'10.10.77.0/24':[22],'10.10.77.160/32':[443]},paused:false})
       : json(operations));
     renderApp('/admin?namespace=staging#monitoring-scope');
-    const heading=await screen.findByRole('heading',{name:'Âmbito de Monitoring'});
+    const heading=await screen.findByRole('heading',{name:'Monitoring scope'});
     const panel=within(heading.closest('section')!);
     expect((await panel.findByText('10.10.77.0/24')).closest('li')).toHaveTextContent('TCP 22');
     expect(panel.getByText('10.10.77.160/32').closest('li')).toHaveTextContent('TCP 443');
@@ -99,22 +99,22 @@ describe('Administração', () => {
       return json(operations);
     });
     renderApp('/admin');
-    const network = await screen.findByLabelText('Redes autorizadas e portas TCP');
+    const network = await screen.findByLabelText('Authorized networks and TCP ports');
     await userEvent.clear(network);
     await userEvent.type(network,'10.10.77.0/24 = 22, 443{enter}10.10.78.0/24 = 80');
-    const targets = screen.getByLabelText('Alvos por execução');
+    const targets = screen.getByLabelText('Targets per run');
     await userEvent.clear(targets);
     await userEvent.type(targets,'254');
-    await userEvent.click(screen.getByRole('button',{name:'Guardar âmbito da Descoberta'}));
-    expect(await screen.findByText('Configuração da Descoberta guardada.')).toBeVisible();
+    await userEvent.click(screen.getByRole('button',{name:'Save Discovery scope'}));
+    expect(await screen.findByText('Discovery settings saved.')).toBeVisible();
   });
 
   it('mantém as permissões da API existente e recusa a página a quem não é administrador', async () => {
     const load = vi.fn(() => json(operations));
     http(['inventory_reader', 'monitoring_reader'], load);
     const view = renderApp('/admin');
-    expect(await screen.findByRole('alert')).toHaveTextContent('exige o papel de administrador');
-    expect(screen.queryByRole('link', { name: 'Administração' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('requires the administrator role');
+    expect(screen.queryByRole('link', { name: 'Administration' })).not.toBeInTheDocument();
     expect(load).not.toHaveBeenCalled();
     view.unmount();
 
@@ -123,8 +123,8 @@ describe('Administração', () => {
       return json(operations);
     });
     renderApp('/admin');
-    expect(await screen.findByText('Ativo · liderança observada')).toBeInTheDocument();
-    const table = within(await screen.findByRole('table', { name: 'Configuração dos checks' }));
+    expect(await screen.findByText('Active · leader detected')).toBeInTheDocument();
+    const table = within(await screen.findByRole('table', { name: 'Check configuration' }));
     expect(table.getByText(resource.display_name)).toBeInTheDocument();
     expect(table.queryByRole('link')).not.toBeInTheDocument();
   });
@@ -144,16 +144,16 @@ describe('Administração', () => {
     const view = renderApp('/admin');
     const tick = (ms:number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
     await tick(0);
-    expect(screen.getByText('Parado · sem liderança')).toBeInTheDocument();
-    expect(screen.getByText('Modo legacy')).toBeInTheDocument();
-    expect(screen.getByText('Sem destinos autorizados.')).toBeInTheDocument();
+    expect(screen.getByText('Stopped · no leader')).toBeInTheDocument();
+    expect(screen.getByText('Mode legacy')).toBeInTheDocument();
+    expect(screen.getByText('No authorized targets.')).toBeInTheDocument();
     await tick(15_000);
     expect(screen.getByRole('alert')).toBeInTheDocument();
-    expect(screen.queryByText('Parado · sem liderança')).not.toBeInTheDocument();
+    expect(screen.queryByText('Stopped · no leader')).not.toBeInTheDocument();
     await tick(15_000);
-    expect(screen.getByText('Modo por confirmar')).toBeInTheDocument();
-    expect(screen.getByText('A lista de destinos autorizados não pôde ser confirmada.')).toBeInTheDocument();
-    expect(screen.getByText('Sem versão publicada')).toBeInTheDocument();
+    expect(screen.getByText('Mode unconfirmed')).toBeInTheDocument();
+    expect(screen.getByText('Could not confirm the list of authorized targets.')).toBeInTheDocument();
+    expect(screen.getByText('No published version')).toBeInTheDocument();
     expect(reads).toBe(3);
     view.unmount();
     await tick(15_000);

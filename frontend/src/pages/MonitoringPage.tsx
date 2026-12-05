@@ -8,25 +8,25 @@ import { ErrorNotice, Loading } from '../components/Feedback';
 import { formatDate } from '../components/ResourceState';
 
 const counts: [keyof Overview['summary'], string][] = [
-  ['total', 'Total de checks'], ['enabled', 'Habilitados'], ['disabled', 'Desabilitados'],
-  ['connected', 'Última ligação estabelecida'], ['failed', 'Última execução com falha'], ['no_results', 'Sem resultados'],
+  ['total', 'Total checks'], ['enabled', 'Enabled'], ['disabled', 'Disabled'],
+  ['connected', 'Last successful connection'], ['failed', 'Last failed run'], ['no_results', 'No results'],
 ];
 
 const states: Record<OverviewCheck['effective_state'], string> = {
-  up: 'Disponível', down: 'Indisponível', stale: 'Sem observação recente',
-  unknown: 'Desconhecido', disabled: 'Desabilitado', blocked: 'Bloqueado',
+  up: 'Available', down: 'Unavailable', stale: 'No recent observation',
+  unknown: 'Unknown', disabled: 'Disabled', blocked: 'Blocked',
 };
 
 const availability = (id: string) => '/inventory/' + encodeURIComponent(id) + '#disponibilidade';
 
 function executionBlock(check: OverviewCheck, service: Overview['service']): string | null {
   if (!check.enabled) return null;
-  if (check.authorized === false) return 'Não executável · destino não autorizado';
-  if (check.operational_condition === 'blocked_resource') return 'Não executável · recurso bloqueado';
-  if (check.operational_condition === 'blocked_target') return 'Não executável · associação IPv4 bloqueada';
-  if (service.network_paused) return 'Não executável · operações de rede pausadas';
-  if (service.state === 'inactive') return 'Não executável · worker parado';
-  if (check.operational_condition === 'blocked_controller') return 'Não executável · controlador indisponível';
+  if (check.authorized === false) return 'Cannot run · target unauthorized';
+  if (check.operational_condition === 'blocked_resource') return 'Cannot run · resource blocked';
+  if (check.operational_condition === 'blocked_target') return 'Cannot run · IPv4 association blocked';
+  if (service.network_paused) return 'Cannot run · network operations paused';
+  if (service.state === 'inactive') return 'Cannot run · worker stopped';
+  if (check.operational_condition === 'blocked_controller') return 'Cannot run · controller unavailable';
   return null;
 }
 
@@ -37,57 +37,57 @@ export function MonitoringPage() {
 
   return <>
     <div className="page-heading">
-      <h1>Monitorização</h1>
-      <button className="button button-secondary" disabled={result.status === 'loading'} onClick={retry}>Atualizar</button>
+      <h1>Monitoring</h1>
+      <button className="button button-secondary" disabled={result.status === 'loading'} onClick={retry}>Refresh</button>
     </div>
-    {result.status === 'loading' && <Loading label="A carregar monitorização…" />}
+    {result.status === 'loading' && <Loading label="Loading Monitoring…" />}
     {result.status === 'error' && <ErrorNotice message={errorMessage(result.error)} />}
     {result.status === 'success' && <>
       <div className="surface detail-panel monitoring-status">
-        <p><strong>{result.data.service.state === 'leader_present' ? 'Worker ativo · liderança detetada' : 'Worker parado · sem liderança'}</strong></p>
-        <p className="muted">Observado em {formatDate(result.data.service.observed_at)} · atualização a cada 15 s</p>
-        {result.data.service.network_paused && <p>Operações de rede pausadas pelo controlador.</p>}
+        <p><strong>{result.data.service.state === 'leader_present' ? 'Worker active · leader detected' : 'Worker stopped · no leader'}</strong></p>
+        <p className="muted">Observed at {formatDate(result.data.service.observed_at)} · refreshes every 15 seconds</p>
+        {result.data.service.network_paused && <p>The controller has paused network operations.</p>}
       </div>
-      <dl className="monitoring-summary" aria-label="Resumo global">
+      <dl className="monitoring-summary" aria-label="Overview">
         {counts.map(([key, label]) => <div className="surface" key={key}><dt>{label}</dt><dd>{result.data.summary[key]}</dd></div>)}
       </dl>
-      <section className="surface" aria-label="Checks configurados">
-        {result.data.total === 0 ? <div className="empty-state"><h2>Sem checks configurados</h2><p>Adicione um check na secção Disponibilidade de um recurso.</p><Link to="/inventory">Abrir inventário</Link></div>
+      <section className="surface" aria-label="Configured checks">
+        {result.data.total === 0 ? <div className="empty-state"><h2>No checks configured</h2><p>Add a check under Availability on a resource page.</p><Link to="/inventory">Open Inventory</Link></div>
           : <>
             <div className="table-scroll">
               <table>
-                <caption className="sr-only">Checks configurados</caption>
-                <thead><tr><th>Recurso</th><th>Destino</th><th>Tipo</th><th>Estado atual</th><th>Configuração</th><th>Autorização do destino</th><th>Última execução</th><th>Duração</th><th>Intervalo</th></tr></thead>
+                <caption className="sr-only">Configured checks</caption>
+                <thead><tr><th>Resource</th><th>Target</th><th>Type</th><th>Current status</th><th>Configuration</th><th>Target authorization</th><th>Last run</th><th>Duration</th><th>Interval</th></tr></thead>
                 <tbody>{result.data.items.map(check => {
                   const blocked = executionBlock(check, result.data.service);
                   return <tr key={check.id}>
                   <td><Link className="resource-link" to={availability(check.resource_id)}>{check.resource_name}</Link></td>
                   <td>{check.ipv4}:{check.port}</td><td>TCP</td>
                   <td><span className={blocked || check.effective_state === 'down' || check.effective_state === 'blocked' ? 'state state-disabled' : 'state'}>{blocked ?? states[check.effective_state]}</span></td>
-                  <td>{check.enabled ? 'Habilitado' : 'Desabilitado'}</td>
-                  <td>{check.authorized === null ? 'Por confirmar' : check.authorized ? 'Autorizado' : 'Não autorizado'}</td>
-                  <td>{typeof check.last_result?.completed_at === 'string' ? formatDate(check.last_result.completed_at) : 'Sem resultados'}</td>
+                  <td>{check.enabled ? 'Enabled' : 'Disabled'}</td>
+                  <td>{check.authorized === null ? 'Unconfirmed' : check.authorized ? 'Authorized' : 'Unauthorized'}</td>
+                  <td>{typeof check.last_result?.completed_at === 'string' ? formatDate(check.last_result.completed_at) : 'No results'}</td>
                   <td>{typeof check.last_result?.duration_ms === 'number' ? check.last_result.duration_ms + ' ms' : '—'}</td>
                   <td>{check.interval_seconds} s</td>
                 </tr>;
                 })}</tbody>
               </table>
             </div>
-            {result.data.items.length === 0 && <p className="surface-message">Sem checks nesta página.</p>}
+            {result.data.items.length === 0 && <p className="surface-message">No checks on this page.</p>}
             <div className="pagination">
-              <p>Página {page} · {result.data.total} checks</p>
+              <p>Page {page} · {result.data.total} checks</p>
               <div>
-                <button className="button button-secondary" disabled={page <= 1} onClick={() => setPage(page - 1)}>Anterior</button>
-                <button className="button button-secondary" disabled={page * result.data.per_page >= result.data.total} onClick={() => setPage(page + 1)}>Seguinte</button>
+                <button className="button button-secondary" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button>
+                <button className="button button-secondary" disabled={page * result.data.per_page >= result.data.total} onClick={() => setPage(page + 1)}>Next</button>
               </div>
             </div>
           </>}
       </section>
       <section className="surface detail-panel monitoring-events" aria-labelledby="monitoring-events-title">
-        <h2 id="monitoring-events-title">Eventos recentes</h2>
-        {result.data.events.length === 0 ? <p className="muted">Sem eventos de indisponibilidade ou recuperação.</p>
+        <h2 id="monitoring-events-title">Recent events</h2>
+        {result.data.events.length === 0 ? <p className="muted">No outage or recovery events.</p>
           : <ul>{result.data.events.map(event => <li key={event.id}>
-            <strong>{event.after_state === 'down' ? 'Indisponibilidade' : 'Recuperação'}</strong>{' · '}
+            <strong>{event.after_state === 'down' ? 'Outage' : 'Recovery'}</strong>{' · '}
             <Link to={availability(event.resource_id)}>{event.resource_name}</Link>{' · '}
             {event.ipv4}:{event.port} · {formatDate(event.occurred_at)}
           </li>)}</ul>}

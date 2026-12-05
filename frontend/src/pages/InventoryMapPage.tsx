@@ -1,10 +1,10 @@
-import { AvailabilityIndicator, availabilityUnconfirmed, checkAvailability, noChecks, resourceAvailability } from '../components/AvailabilityIndicator';
+import { AvailabilityIndicator, availabilityUnconfirmed, checkAvailability, freshnessLabels, noChecks, resourceAvailability } from '../components/AvailabilityIndicator';
 import { ResourceKind } from '../components/ResourceKind';
 import { useCallback, useId, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { ApiError, errorMessage } from '../api/client';
+import { ApiError, errorMessage, isRecord } from '../api/client';
 import type { Resource } from '../api/contracts';
-import { getInventoryMap, getResource, type InventoryMapData, type MapEdge, type MapRelation, type MapResource } from '../api/inventory';
+import { getInventoryMap, getResource, resourceImageUrl, type InventoryMapData, type MapEdge, type MapRelation, type MapResource } from '../api/inventory';
 import { getChecks, getResourceAvailability, type ResourceAvailability } from '../api/monitoring';
 import { useRemote } from '../api/useRemote';
 import { useSession } from '../auth/SessionProvider';
@@ -23,14 +23,14 @@ export function InventoryMapPage() {
   const resourceId = params.get('resource');
   const canRead = session.user?.roles.some(role => role === 'inventory_reader' || role === 'inventory_editor');
   return <>
-    <Link className="back-link" to="/inventory">← Voltar ao inventário</Link>
-    <div className="page-heading"><div><h1>Mapa do Inventário</h1>
-      <p className="muted">Rede, pertença ao cluster e alojamento dos recursos.</p></div>
+    <Link className="back-link" to="/inventory">← Back to Inventory</Link>
+    <div className="page-heading"><div><h1>Inventory Map</h1>
+      <p className="muted">Resource networks, cluster membership, and hosting.</p></div>
       {canRead && resourceId && <div className="page-actions">
-        <Link className="button button-secondary" to="/inventory/map">Ver mapa completo</Link>
+        <Link className="button button-secondary" to="/inventory/map">View full map</Link>
       </div>}
     </div>
-    {!canRead && <ErrorNotice message="Sem permissão para consultar o Inventário." />}
+    {!canRead && <ErrorNotice message="You do not have permission to view Inventory." />}
     {canRead && (resourceId ? <FocusedMap key={resourceId} resourceId={resourceId} /> : <InventoryTreeMap />)}
   </>;
 }
@@ -38,15 +38,15 @@ export function InventoryMapPage() {
 function FocusedMap({ resourceId }: { resourceId: string }) {
   const load = useCallback((signal: AbortSignal) => getResource(resourceId, signal), [resourceId]);
   const { result, retry } = useRemote(load);
-  if (result.status === 'loading') return <Loading label="A carregar o recurso…" />;
+  if (result.status === 'loading') return <Loading label="Loading resource…" />;
   if (result.status === 'error') return <ErrorNotice message={errorMessage(result.error)} retry={retry} />;
   return <InventoryTreeMap key={result.data.id} focused={result.data} />;
 }
 
 const relationLabels: Record<MapRelation, string> = {
-  connected_to: 'Ligado à rede',
-  member_of: 'Membro do cluster',
-  hosts: 'Alojado',
+  connected_to: 'Connected to network',
+  member_of: 'Cluster member',
+  hosts: 'Hosted',
 };
 
 interface MapTree {
@@ -82,21 +82,32 @@ function inventoryTrees({ resources, edges }: InventoryMapData): MapTree[] {
     return { key, resource, relation, children: descendants };
   }
 
-  const rootResources = resources.filter(resource => parents.has(resource.id) && !children.has(resource.id));
-  rootResources.sort((left, right) => Number(right.resource_type === 'network') - Number(left.resource_type === 'network')
-    || left.display_name.localeCompare(right.display_name, 'pt-PT'));
+  // Select the canonical occurrence by stable IDs before sorting for display.
+  for (const siblings of childEdges.values()) {
+    siblings.sort((left, right) => left.child_id.localeCompare(right.child_id)
+      || left.relation_type.localeCompare(right.relation_type));
+  }
+  const stableResources = [...resources].sort((left, right) => left.id.localeCompare(right.id));
+  const rootResources = stableResources.filter(resource => parents.has(resource.id) && !children.has(resource.id));
+  rootResources.sort((left, right) => Number(right.resource_type === 'network') - Number(left.resource_type === 'network'));
   const roots = rootResources.map(resource => branch(resource));
-  for (const resource of resources) {
+  for (const resource of stableResources) {
     if (parents.has(resource.id) && !expanded.has(resource.id)) roots.push(branch(resource));
   }
+  function sortBranches(branches: MapTree[]) {
+    branches.sort((left, right) => Number(right.resource.resource_type === 'network') - Number(left.resource.resource_type === 'network')
+      || left.resource.display_name.localeCompare(right.resource.display_name, 'en'));
+    branches.forEach(({ children }) => sortBranches(children));
+  }
+  sortBranches(roots);
   return roots;
 }
 
 function pathTo(tree: MapTree, id: string): string[] {
-  if (tree.resource.id === id) return [tree.key];
+  if (tree.resource.id === id) return [tree.resource.id];
   for (const guest of tree.children) {
     const path = pathTo(guest, id);
-    if (path.length) return [tree.key, ...path];
+    if (path.length) return [tree.resource.id, ...path];
   }
   return [];
 }
@@ -110,14 +121,14 @@ function TreeBranch({ tree, open, onToggle, selectedId, onSelect, availability }
   availability: ReadonlyMap<string, ResourceAvailability> | null;
 }) {
   const groupId = useId();
-  const expanded = open(tree.key);
+  const expanded = open(tree.resource.id);
   const { resource, relation, children } = tree;
   return <li>
     <div className="inventory-tree-row">
       {children.length > 0
         ? <button className="inventory-tree-toggle" type="button" aria-expanded={expanded} aria-controls={groupId}
-            aria-label={`${expanded ? 'Recolher' : 'Expandir'} ${resource.display_name}`}
-            onClick={() => onToggle(tree.key)}><span aria-hidden="true">{expanded ? '▾' : '▸'}</span></button>
+            aria-label={`${expanded ? 'Collapse' : 'Expand'} ${resource.display_name}`}
+            onClick={() => onToggle(resource.id)}><span aria-hidden="true">{expanded ? '▾' : '▸'}</span></button>
         : <span aria-hidden="true" />}
       <button className="inventory-map-node" type="button" aria-pressed={selectedId === resource.id}
         aria-labelledby={groupId + '-name'} aria-describedby={groupId + '-meta'}
@@ -129,14 +140,37 @@ function TreeBranch({ tree, open, onToggle, selectedId, onSelect, availability }
           {' '}<AvailabilityIndicator status={availability ? resourceAvailability(availability.get(resource.id))
             : availabilityUnconfirmed} />
         </span>
+        {resource.has_image && <img className="inventory-tree-thumbnail" src={resourceImageUrl(resource.id)} alt="" loading="lazy" />}
       </button>
     </div>
     {children.length > 0 && <ul id={groupId} className="inventory-tree-children"
-      aria-label={`Relações de ${resource.display_name}`} hidden={!expanded}>
+      aria-label={`Relationships for ${resource.display_name}`} hidden={!expanded}>
       {expanded && children.map(child => <TreeBranch key={child.key} tree={child}
         open={open} onToggle={onToggle} selectedId={selectedId} onSelect={onSelect} availability={availability} />)}
     </ul>}
   </li>;
+}
+
+const expansionKey = 'livenet.inventory.map.expansion.v1';
+const unlinkedBranch = 'unlinked';
+
+interface Expansion {
+  defaultOpen: boolean | null;
+  overrides: Record<string, boolean>;
+}
+
+function loadExpansion(): Expansion {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(expansionKey) ?? 'null');
+    if (isRecord(value) && (value.defaultOpen === null || typeof value.defaultOpen === 'boolean') && isRecord(value.overrides)) {
+      const overrides = Object.fromEntries(Object.entries(value.overrides)
+        .filter((entry): entry is [string, boolean] => typeof entry[1] === 'boolean'));
+      return { defaultOpen: value.defaultOpen, overrides };
+    }
+  } catch {
+    // The map still works in browsers that block local storage.
+  }
+  return { defaultOpen: null, overrides: {} };
 }
 
 function InventoryTreeMap({ focused }: { focused?: Resource }) {
@@ -148,7 +182,7 @@ function InventoryTreeMap({ focused }: { focused?: Resource }) {
   const { result: monitoring } = useRemote(loadAvailability, canMonitor ? 15000 : undefined);
   const availability = canMonitor && monitoring.status === 'success' ? monitoring.data : null;
   const [selectedId, select] = useState(focused?.id);
-  const [overrides, setOverrides] = useState<Record<string, boolean>>({});
+  const [expansion, setExpansion] = useState(loadExpansion);
   const initialOpen = new Set<string>();
   const data = result.status === 'success' ? result.data : null;
   let trees: MapTree[] = [];
@@ -164,7 +198,8 @@ function InventoryTreeMap({ focused }: { focused?: Resource }) {
       }
     } else {
       trees = overview;
-      trees.forEach(tree => initialOpen.add(tree.key));
+      trees.forEach(tree => initialOpen.add(tree.resource.id));
+      if (!trees.length) initialOpen.add(unlinkedBranch);
       const linked = new Set(data.edges.flatMap(edge => [edge.parent_id, edge.child_id]));
       unlinked = data.resources.filter(resource => !linked.has(resource.id));
     }
@@ -175,36 +210,53 @@ function InventoryTreeMap({ focused }: { focused?: Resource }) {
   const selected = data?.resources.find(resource => resource.id === selectedId)
     ?? focused ?? trees[0]?.resource ?? unlinked[0];
   if (!selected) {
-    if (result.status === 'loading') return <Loading label="A carregar as relações…" />;
+    if (result.status === 'loading') return <Loading label="Loading relationships…" />;
     if (result.status === 'error') return <ErrorNotice message={errorMessage(result.error)} retry={retry} />;
     return <section className="surface detail-panel">
-      <h2>Sem recursos no mapa</h2>
-      <p className="muted">Não existem recursos visíveis para esta conta.</p>
+      <h2>No resources on the map</h2>
+      <p className="muted">No resources are visible to this account.</p>
     </section>;
   }
 
   function open(key: string) {
-    return overrides[key] ?? initialOpen.has(key);
+    return expansion.overrides[key] ?? expansion.defaultOpen ?? initialOpen.has(key);
+  }
+
+  function saveExpansion(next: Expansion) {
+    setExpansion(next);
+    try {
+      localStorage.setItem(expansionKey, JSON.stringify(next));
+    } catch {
+      // Keep using the in-memory state when storage is unavailable.
+    }
+  }
+
+  function toggle(key: string) {
+    saveExpansion({ ...expansion, overrides: { ...expansion.overrides, [key]: !open(key) } });
   }
 
   function renderBranch(tree: MapTree) {
     return <TreeBranch key={tree.key} tree={tree} open={open}
-      onToggle={key => setOverrides(current => ({ ...current, [key]: !open(key) }))}
+      onToggle={toggle}
       selectedId={selected?.id ?? ''} onSelect={select} availability={availability} />;
   }
 
   return <div className="inventory-map-layout">
-    <section className="surface detail-panel" aria-label="Relações do Inventário">
-      {result.status === 'loading' && <Loading label="A carregar as relações…" />}
+    <section className="surface detail-panel" aria-label="Inventory relationships">
+      {result.status === 'loading' && <Loading label="Loading relationships…" />}
       {result.status === 'error' &&
-        <ErrorNotice message="Não foi possível consultar as relações." retry={retry} />}
+        <ErrorNotice message="Could not load relationships." retry={retry} />}
+      {(trees.some(tree => tree.children.length > 0) || unlinked.length > 0) && <div className="inventory-map-controls">
+        <button className="button button-secondary button-small" type="button" onClick={() => saveExpansion({ defaultOpen: true, overrides: {} })}>Expand all</button>
+        <button className="button button-secondary button-small" type="button" onClick={() => saveExpansion({ defaultOpen: false, overrides: {} })}>Collapse all</button>
+      </div>}
       {trees.length > 0 && <ul className="inventory-tree">{trees.map(renderBranch)}</ul>}
-      {isolated && result.status === 'success' && <p className="muted">Sem relações no mapa.</p>}
-      {unlinked.length > 0 && <details className="inventory-tree-unlinked" open={!trees.length}>
-        <summary>Recursos sem relações no mapa</summary>
-        <ul className="inventory-tree">
+      {isolated && result.status === 'success' && <p className="muted">No relationships on the map.</p>}
+      {unlinked.length > 0 && <details className="inventory-tree-unlinked" open={open(unlinkedBranch)}>
+        <summary onClick={event => { event.preventDefault(); toggle(unlinkedBranch); }}>Resources without relationships</summary>
+        {open(unlinkedBranch) && <ul className="inventory-tree">
           {unlinked.map(resource => renderBranch({ key: resource.id, resource, children: [] }))}
-        </ul>
+        </ul>}
       </details>}
     </section>
     <MapDetail selected={selected} resource={focused?.id === selected.id ? focused : undefined} />
@@ -216,31 +268,29 @@ function MapDetail({ selected, resource }: { selected: MapResource; resource?: R
   return <section className="surface detail-panel inventory-map-detail" aria-labelledby="map-selected">
     <h2 id="map-selected" aria-live="polite">{selected.display_name}</h2>
     <p><ResourceKind value={selected.resource_type} /></p>
-    <Link className="resource-link" to={resourceUrl(selected)}>Abrir ficha de {selected.display_name}</Link>
-    <MapSshActions key={selected.id} resourceId={selected.id} resource={resource} />
+    <Link className="resource-link" to={resourceUrl(selected)}>Open details for {selected.display_name}</Link>
+    {selected.has_image && <img className="resource-image" src={resourceImageUrl(selected.id)} alt={`Image of ${selected.display_name}`} />}
+    <MapResourceActions key={selected.id} resourceId={selected.id} resource={resource} />
     {selected.resource_type === 'virtual_machine' &&
       <ResourceProxmoxSection key={'proxmox-' + selected.id} resourceId={selected.id} compact />}
     {session.user?.roles.includes('monitoring_reader') && <MapAvailability key={'checks-' + selected.id} resource={selected} />}
   </section>;
 }
 
-function MapSshActions({ resourceId, resource }: { resourceId: string; resource?: Resource }) {
+function MapResourceActions({ resourceId, resource }: { resourceId: string; resource?: Resource }) {
   const load = useCallback((signal: AbortSignal) =>
     resource ? Promise.resolve(resource) : getResource(resourceId, signal), [resourceId, resource]);
   const { result } = useRemote(load);
-  if (result.status !== 'success' || result.data.id !== resourceId || !result.data.ssh_alias) return null;
-  return <div className="inventory-map-ssh">
-    <h3>SSH</h3>
-    <ResourceSshActions alias={result.data.ssh_alias} />
-  </div>;
+  if (result.status !== 'success' || result.data.id !== resourceId) return null;
+  const { link, ssh_alias: alias } = result.data;
+  return <>
+    {link && <p><a className="resource-link" href={link} target="_blank" rel="noopener noreferrer">Open link</a></p>}
+    {alias && <div className="inventory-map-ssh">
+      <h3>SSH</h3>
+      <ResourceSshActions alias={alias} />
+    </div>}
+  </>;
 }
-
-const freshnessLabels = {
-  fresh: 'Atual',
-  stale: 'Desatualizado',
-  never_observed: 'Sem observação válida',
-  clock_uncertain: 'Hora por confirmar',
-};
 
 function MapAvailability({ resource }: { resource: MapResource }) {
   const [page, setPage] = useState(1);
@@ -249,8 +299,8 @@ function MapAvailability({ resource }: { resource: MapResource }) {
   if (result.status === 'error' && result.error instanceof ApiError && result.error.status === 403) return null;
   const data = result.status === 'success' ? result.data : null;
   return <div className="inventory-map-availability">
-    <h3>Disponibilidade</h3>
-    {result.status === 'loading' && <Loading label="A carregar os checks…" />}
+    <h3>Availability</h3>
+    {result.status === 'loading' && <Loading label="Loading checks…" />}
     {result.status === 'error' && <ErrorNotice message={errorMessage(result.error)} retry={retry} />}
     {data && (data.items.length ? <ul>
       {data.items.map(check => {
@@ -260,17 +310,17 @@ function MapAvailability({ resource }: { resource: MapResource }) {
           <div className="inventory-map-check"><strong>TCP {check.ipv4}:{check.port}</strong>
             <AvailabilityIndicator status={status} /></div>
           <dl>{status.tone === 'neutral' && check.confirmed_state !== 'unknown' &&
-            <div><dt>Estado confirmado</dt><dd>{check.confirmed_state === 'up' ? 'Disponível' : 'Indisponível'}</dd></div>}
-            <div><dt>Frescura</dt><dd>{freshnessLabels[check.freshness]}</dd></div>
-            <div><dt>Último resultado</dt><dd>{typeof completedAt === 'string'
-              ? <time dateTime={completedAt}>{formatDate(completedAt)}</time> : 'Sem resultados'}</dd></div></dl>
+            <div><dt>Confirmed status</dt><dd>{check.confirmed_state === 'up' ? 'Available' : 'Unavailable'}</dd></div>}
+            <div><dt>Date freshness</dt><dd>{freshnessLabels[check.freshness]}</dd></div>
+            <div><dt>Last result</dt><dd>{typeof completedAt === 'string'
+              ? <time dateTime={completedAt}>{formatDate(completedAt)}</time> : 'No results'}</dd></div></dl>
         </li>;
       })}
     </ul> : <p><AvailabilityIndicator status={noChecks} /></p>)}
     {data && data.total > data.per_page && <div className="inventory-map-pages">
-      <button className="button button-secondary button-small" disabled={page === 1} onClick={() => setPage(page - 1)}>Anterior</button>
+      <button className="button button-secondary button-small" disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</button>
       <button className="button button-secondary button-small" disabled={page * data.per_page >= data.total}
-        onClick={() => setPage(page + 1)}>Seguinte</button>
+        onClick={() => setPage(page + 1)}>Next</button>
     </div>}
   </div>;
 }

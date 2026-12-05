@@ -97,10 +97,10 @@ describe('Mapa do Inventário', () => {
   it('mostra o ecEng sem alojamento confirmado na vista focada', async () => {
     setup({ overview: { resources: [], edges: [] } });
     renderApp(focusedEceng);
-    expect(await screen.findByText('Sem relações no mapa.')).toBeVisible();
+    expect(await screen.findByText('No relationships on the map.')).toBeVisible();
     expect(await screen.findByText('TCP 192.0.2.1:443')).toBeVisible();
-    expect(screen.getByText('Disponível')).toHaveAttribute('data-tone', 'up');
-    expect(screen.getByText('Atual')).toBeVisible();
+    expect(screen.getByText('Available')).toHaveAttribute('data-tone', 'up');
+    expect(screen.getByText('Current')).toBeVisible();
     expect(document.querySelector('time')).toHaveAttribute('datetime', check.last_result?.completed_at);
   });
 
@@ -109,17 +109,21 @@ describe('Mapa do Inventário', () => {
       resources: [host, eceng], edges: [{ parent_id: host.id, child_id: eceng.id, relation_type: 'hosts' as const }],
     } });
     renderApp(focusedEceng);
-    const graph = await screen.findByRole('region', { name: 'Relações do Inventário' });
-    const toggle = await within(graph).findByRole('button', { name: 'Recolher Alojador de teste' });
+    const graph = await screen.findByRole('region', { name: 'Inventory relationships' });
+    const toggle = await within(graph).findByRole('button', { name: 'Collapse Alojador de teste' });
     const detail = screen.getByRole('region', { name: 'ecEng' });
     const keyboard = userEvent.setup();
-    screen.getByRole('link', { name: 'Ver mapa completo' }).focus();
+    screen.getByRole('link', { name: 'View full map' }).focus();
+    await keyboard.tab();
+    expect(screen.getByRole('button', { name: 'Expand all' })).toHaveFocus();
+    await keyboard.tab();
+    expect(screen.getByRole('button', { name: 'Collapse all' })).toHaveFocus();
     await keyboard.tab();
     expect(toggle).toHaveFocus();
     await keyboard.keyboard(' ');
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(within(graph).queryByRole('button', { name: /^ecEng/ })).not.toBeInTheDocument();
-    expect(within(detail).getByRole('link', { name: 'Abrir ficha de ecEng' })).toBeVisible();
+    expect(within(detail).getByRole('link', { name: 'Open details for ecEng' })).toBeVisible();
     await keyboard.keyboard('{Enter}');
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     await keyboard.tab();
@@ -127,8 +131,8 @@ describe('Mapa do Inventário', () => {
     expect(hostButton).toHaveFocus();
     await keyboard.keyboard('{Enter}');
     expect(hostButton).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.queryByRole('heading', { name: 'Disponibilidade' })).not.toBeInTheDocument();
-    await keyboard.click(screen.getByRole('link', { name: 'Abrir ficha de Alojador de teste' }));
+    expect(screen.queryByRole('heading', { name: 'Availability' })).not.toBeInTheDocument();
+    await keyboard.click(screen.getByRole('link', { name: 'Open details for Alojador de teste' }));
     expect(await screen.findByRole('heading', { name: host.display_name, level: 1 })).toBeVisible();
     expect(http.mock.calls.some(([url]) => String(url).includes('/monitoring/'))).toBe(false);
   });
@@ -136,34 +140,34 @@ describe('Mapa do Inventário', () => {
   it('mostra um resultado desatualizado sem o apresentar como disponibilidade atual', async () => {
     setup({ readCheck: { ...check, effective_state: 'stale', freshness: 'stale' } });
     renderApp(focusedEceng);
-    expect((await screen.findAllByText('Desatualizado')).length).toBe(2);
-    expect(screen.getByText('Desatualizado', { selector: '.availability-indicator' })).toHaveAttribute('data-tone', 'neutral');
-    expect(screen.getByText('Estado confirmado')).toBeVisible();
+    expect((await screen.findAllByText('Stale')).length).toBe(2);
+    expect(screen.getByText('Stale', { selector: '.availability-indicator' })).toHaveAttribute('data-tone', 'neutral');
+    expect(screen.getByText('Confirmed status')).toBeVisible();
   });
 
   it('mostra o círculo vermelho perante indisponibilidade confirmada e recente', async () => {
     setup({ readCheck: { ...check, effective_state: 'down', confirmed_state: 'down' } });
     renderApp(focusedEceng);
-    expect(await screen.findByText('Indisponível')).toHaveAttribute('data-tone', 'down');
+    expect(await screen.findByText('Unavailable')).toHaveAttribute('data-tone', 'down');
   });
 
   it('mostra o círculo cinzento num recurso sem checks', async () => {
     setup();
     renderApp('/inventory/map?resource=' + pve.id);
     const panel = await screen.findByRole('region', { name: 'pve02' });
-    expect(await within(panel).findByText('Sem checks configurados.')).toHaveAttribute('data-tone', 'neutral');
+    expect(await within(panel).findByText('No checks configured.')).toHaveAttribute('data-tone', 'neutral');
   });
 
   it.each([
-    ['up', 'Disponível', 'up'],
-    ['down', 'Indisponível', 'down'],
-    ['unknown', 'Por confirmar', 'neutral'],
-    [undefined, 'Sem checks configurados.', 'neutral'],
+    ['up', 'Available', 'up'],
+    ['down', 'Unavailable', 'down'],
+    ['unknown', 'Unconfirmed', 'neutral'],
+    [undefined, 'No checks configured.', 'neutral'],
   ] as const)('mostra o estado %s no nó não selecionado com uma única consulta em lote', async (state, label, tone) => {
     const http = setup({ nodeStates: state ? [{ resource_id: eceng.id, state }] : [] });
     renderApp('/inventory/map');
-    const graph = await screen.findByRole('region', { name: 'Relações do Inventário' });
-    await userEvent.click(await within(graph).findByRole('button', { name: 'Expandir eceng-final' }));
+    const graph = await screen.findByRole('region', { name: 'Inventory relationships' });
+    await userEvent.click(await within(graph).findByRole('button', { name: 'Expand eceng-final' }));
     const node = await within(graph).findByRole('button', { name: 'ecEng' });
     expect(node).toHaveAttribute('aria-pressed', 'false');
     expect(node).toHaveAccessibleDescription(expect.stringContaining(label));
@@ -177,36 +181,36 @@ describe('Mapa do Inventário', () => {
     setup({ readCheck: { ...check, freshness: 'never_observed', confirmed_state: 'unknown', effective_state: 'unknown',
       last_observation_at: null, last_result: null } });
     renderApp(focusedEceng);
-    expect(await screen.findByText('Sem observação válida')).toBeVisible();
-    expect(screen.getAllByText('Sem resultados')).toHaveLength(2);
+    expect(await screen.findByText('No valid observation')).toBeVisible();
+    expect(screen.getAllByText('No results')).toHaveLength(2);
     expect(document.querySelector('time')).toBeNull();
   });
 
   it('distingue uma falha da consulta da inexistência de relação', async () => {
     setup({ hostsError: true });
     renderApp(focusedEceng);
-    expect(await screen.findByText('Não foi possível consultar as relações.')).toBeVisible();
-    expect(screen.queryByText('Sem relações no mapa.')).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Abrir ficha de ecEng' })).toBeVisible();
+    expect(await screen.findByText('Could not load relationships.')).toBeVisible();
+    expect(screen.queryByText('No relationships on the map.')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open details for ecEng' })).toBeVisible();
   });
 
   it('apresenta uma visão geral vazia quando não há relações visíveis', async () => {
     setup({ overview: { resources: [], edges: [] } });
     renderApp('/inventory/map');
-    expect(await screen.findByRole('heading', { name: 'Sem recursos no mapa' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'No resources on the map' })).toBeVisible();
   });
 
   it('abre os dois ramos pelo Inventário e permite regressar de um mapa focado', async () => {
     setup({ readCheck: { ...check, ipv4: '10.10.77.160' } });
     renderApp('/inventory');
-    await userEvent.click(await screen.findByRole('link', { name: 'Mapa' }));
+    await userEvent.click(await screen.findByRole('link', { name: 'Map' }));
     await userEvent.click(await screen.findByRole('button', { name: /cloudflare/ }));
-    expect(screen.getByRole('link', { name: 'Abrir ficha de cloudflare' }))
+    expect(screen.getByRole('link', { name: 'Open details for cloudflare' }))
       .toHaveAttribute('href', '/inventory/' + cloudflare.id);
     expect(screen.getByRole('button', { name: /^pve01/ })).toBeVisible();
     await userEvent.click(screen.getByRole('button', { name: /^eceng-final/ }));
-    expect(await screen.findByText('12,5 %')).toBeVisible();
-    await userEvent.click(screen.getByRole('button', { name: 'Expandir eceng-final' }));
+    expect(await screen.findByText('12.5 %')).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Expand eceng-final' }));
     await userEvent.click(screen.getByRole('button', { name: /^ecEng/ }));
     expect(await screen.findByText('TCP 10.10.77.160:443')).toBeVisible();
     expect(screen.getByRole('button', { name: /^pve02/ })).toBeVisible();
@@ -215,10 +219,10 @@ describe('Mapa do Inventário', () => {
   it('seleciona cloudflare por ligação direta e regressa ao mapa completo', async () => {
     setup();
     renderApp('/inventory/map?resource=' + cloudflare.id);
-    await screen.findByRole('button', { name: 'Recolher pve01' });
+    await screen.findByRole('button', { name: 'Collapse pve01' });
     expect(screen.getByRole('button', { name: /^cloudflare/ })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.queryByRole('button', { name: /^eceng-final/ })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole('link', { name: 'Ver mapa completo' }));
+    await userEvent.click(screen.getByRole('link', { name: 'View full map' }));
     expect(await screen.findByRole('button', { name: /^eceng-final/ })).toBeVisible();
     expect(screen.getByRole('button', { name: /cloudflare/ })).toBeVisible();
   });
@@ -226,33 +230,33 @@ describe('Mapa do Inventário', () => {
   it('navega pela cadeia pve02 → eceng-final → ecEng e mostra as métricas da VM', async () => {
     setup({ readCheck: { ...check, ipv4: '10.10.77.160' } });
     renderApp(focusedEceng);
-    const graph = await screen.findByRole('region', { name: 'Relações do Inventário' });
-    await within(graph).findByRole('button', { name: 'Recolher pve02' });
+    const graph = await screen.findByRole('region', { name: 'Inventory relationships' });
+    await within(graph).findByRole('button', { name: 'Collapse pve02' });
     expect([...graph.querySelectorAll('button strong')].map(label => label.textContent))
       .toEqual(['pve02', 'eceng-final', 'ecEng']);
-    expect(within(graph).getAllByText(/^Alojado/)).toHaveLength(2);
+    expect(within(graph).getAllByText(/^Hosted/)).toHaveLength(2);
     expect(await screen.findByText('TCP 10.10.77.160:443')).toBeVisible();
 
     for (const [label, target] of [
       ['pve02', pve], ['eceng-final', vm], ['^ecEng', eceng],
     ] as const) {
-      const currentGraph = await screen.findByRole('region', { name: 'Relações do Inventário' });
+      const currentGraph = await screen.findByRole('region', { name: 'Inventory relationships' });
       await userEvent.click(await within(currentGraph).findByRole('button', { name: new RegExp('^' + label.replace(/^\^/, '')) }));
-      const link = screen.getByRole('link', { name: 'Abrir ficha de ' + target.display_name });
+      const link = screen.getByRole('link', { name: 'Open details for ' + target.display_name });
       expect(link).toHaveAttribute('href', '/inventory/' + target.id);
-      if (target === vm) expect(await screen.findByText('Em execução')).toBeVisible();
+      if (target === vm) expect(await screen.findByText('Running')).toBeVisible();
       await userEvent.click(link);
       expect(await screen.findByRole('heading', { name: target.display_name, level: 1 })).toBeVisible();
       if (target === vm) {
-        expect(await screen.findByText('Em execução')).toBeVisible();
-        expect(screen.getByText('12,5 %')).toBeVisible();
-        expect(screen.getByText('1 GiB de 4 GiB')).toBeVisible();
+        expect(await screen.findByText('Running')).toBeVisible();
+        expect(screen.getByText('12.5 %')).toBeVisible();
+        expect(screen.getByText('1 GiB of 4 GiB')).toBeVisible();
         expect(document.querySelector('time')).toHaveAttribute('datetime', metrics.observed_at);
       }
       if (target !== eceng) {
-        await userEvent.click(screen.getByRole('link', { name: /voltar ao inventário/i }));
-        await userEvent.click(screen.getByRole('link', { name: 'Mapa' }));
-        if (target === vm) await userEvent.click(await screen.findByRole('button', { name: 'Expandir eceng-final' }));
+        await userEvent.click(screen.getByRole('link', { name: /back to Inventory/i }));
+        await userEvent.click(screen.getByRole('link', { name: 'Map' }));
+        if (target === vm) await userEvent.click(await screen.findByRole('button', { name: 'Expand eceng-final' }));
       }
     }
   });
@@ -260,8 +264,8 @@ describe('Mapa do Inventário', () => {
   it('apresenta falha de recolha sem indicar VM desligada', async () => {
     setup({ failMetrics: true });
     renderApp('/inventory/' + vm.id);
-    expect(await screen.findByText('Dados Proxmox indisponíveis.')).toBeVisible();
-    expect(screen.queryByText('Desligada')).not.toBeInTheDocument();
+    expect(await screen.findByText('Proxmox data is unavailable.')).toBeVisible();
+    expect(screen.queryByText('Stopped')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: vm.display_name, level: 1 })).toBeVisible();
   });
 
@@ -269,24 +273,24 @@ describe('Mapa do Inventário', () => {
   it('distingue rede, cluster e alojamento, com o PC Windows separado da progbox', async () => {
     setup({ overview: laboratory, canMonitor: false });
     renderApp('/inventory/map');
-    const graph = await screen.findByRole('region', { name: 'Relações do Inventário' });
+    const graph = await screen.findByRole('region', { name: 'Inventory relationships' });
     expect(within(graph).getByRole('button', { name: /^ppmatrix/ })).toHaveAttribute('aria-pressed', 'true');
-    const lan = within(graph).getByRole('list', { name: 'Relações de ppmatrix' });
-    expect(within(lan).getAllByText('Ligado à rede')).toHaveLength(4);
-    await userEvent.click(within(lan).getByRole('button', { name: 'Expandir Proxmox' }));
-    const nodes = within(lan).getByRole('list', { name: 'Relações de Proxmox' });
-    expect(within(nodes).getAllByText('Membro do cluster')).toHaveLength(2);
-    await userEvent.click(within(nodes).getByRole('button', { name: 'Expandir pve01' }));
+    const lan = within(graph).getByRole('list', { name: 'Relationships for ppmatrix' });
+    expect(within(lan).getAllByText('Connected to network')).toHaveLength(4);
+    await userEvent.click(within(lan).getByRole('button', { name: 'Expand Proxmox' }));
+    const nodes = within(lan).getByRole('list', { name: 'Relationships for Proxmox' });
+    expect(within(nodes).getAllByText('Cluster member')).toHaveLength(2);
+    await userEvent.click(within(nodes).getByRole('button', { name: 'Expand pve01' }));
     const hosted = within(nodes).getByRole('button', { name: 'cloudflare' });
-    expect(within(hosted).getByText('Alojado')).toBeVisible();
+    expect(within(hosted).getByText('Hosted')).toBeVisible();
 
     await userEvent.click(within(lan).getByRole('button', { name: /^PC Windows/ }));
-    expect(screen.getByRole('link', { name: 'Abrir ficha de PC Windows' }))
+    expect(screen.getByRole('link', { name: 'Open details for PC Windows' }))
       .toHaveAttribute('href', '/inventory/' + windows.id);
     expect(within(lan).queryByRole('button', { name: /^progbox/ })).not.toBeInTheDocument();
-    await userEvent.click(within(graph).getByText('Recursos sem relações no mapa'));
+    await userEvent.click(within(graph).getByText('Resources without relationships'));
     await userEvent.click(within(graph).getByRole('button', { name: /^progbox/ }));
-    expect(screen.getByRole('link', { name: 'Abrir ficha de progbox' }))
+    expect(screen.getByRole('link', { name: 'Open details for progbox' }))
       .toHaveAttribute('href', '/inventory/' + progbox.id);
   });
 
@@ -303,34 +307,34 @@ describe('Mapa do Inventário', () => {
     try {
       const interaction = userEvent.setup();
       renderApp('/inventory/' + progbox.id);
-      expect(await screen.findByRole('button', { name: 'Copiar comando' })).toBeVisible();
-      expect(screen.queryByRole('link', { name: 'Abrir SSH' })).not.toBeInTheDocument();
-      await interaction.click(screen.getByText('Lançador SSH no Windows'));
-      await interaction.click(screen.getByRole('checkbox', { name: 'Já instalei o lançador neste computador.' }));
-      await interaction.click(screen.getByRole('link', { name: /voltar ao inventário/i }));
+      expect(await screen.findByRole('button', { name: 'Copy command' })).toBeVisible();
+      expect(screen.queryByRole('link', { name: 'Open SSH' })).not.toBeInTheDocument();
+      await interaction.click(screen.getByText('Windows SSH launcher'));
+      await interaction.click(screen.getByRole('checkbox', { name: 'I have installed the launcher on this computer.' }));
+      await interaction.click(screen.getByRole('link', { name: /back to Inventory/i }));
       http.mockClear();
-      await interaction.click(screen.getByRole('link', { name: 'Mapa' }));
-      const graph = await screen.findByRole('region', { name: 'Relações do Inventário' });
+      await interaction.click(screen.getByRole('link', { name: 'Map' }));
+      const graph = await screen.findByRole('region', { name: 'Inventory relationships' });
       const detailRequests = () => http.mock.calls.map(([url]) => new URL(String(url)).pathname)
         .filter(path => path.startsWith(inventory + '/') && !path.slice(inventory.length + 1).includes('/'));
       expect(detailRequests()).toEqual([inventory + '/' + network.id]);
-      await interaction.click(within(graph).getByText('Recursos sem relações no mapa'));
+      await interaction.click(within(graph).getByText('Resources without relationships'));
       await interaction.click(within(graph).getByRole('button', { name: 'progbox' }));
       const panel = screen.getByRole('region', { name: 'progbox' });
-      await interaction.click(await within(panel).findByRole('button', { name: 'Copiar comando' }));
+      await interaction.click(await within(panel).findByRole('button', { name: 'Copy command' }));
       expect(await navigator.clipboard.readText()).toBe('ssh progbox');
-      expect(within(panel).getByRole('link', { name: 'Abrir SSH' })).toHaveAttribute('href', 'livenet-ssh:progbox');
+      expect(within(panel).getByRole('link', { name: 'Open SSH' })).toHaveAttribute('href', 'livenet-ssh:progbox');
       expect(detailRequests()).toEqual([inventory + '/' + network.id, inventory + '/' + progbox.id]);
 
       await interaction.click(within(graph).getByRole('button', { name: 'TensorCore' }));
       const tensorPanel = screen.getByRole('region', { name: 'TensorCore' });
-      await interaction.click(await within(tensorPanel).findByRole('button', { name: 'Copiar comando' }));
+      await interaction.click(await within(tensorPanel).findByRole('button', { name: 'Copy command' }));
       expect(await navigator.clipboard.readText()).toBe('ssh tensor-admin');
-      expect(within(tensorPanel).getByRole('link', { name: 'Abrir SSH' })).toHaveAttribute('href', 'livenet-ssh:tensor-admin');
+      expect(within(tensorPanel).getByRole('link', { name: 'Open SSH' })).toHaveAttribute('href', 'livenet-ssh:tensor-admin');
 
       await interaction.click(within(graph).getByRole('button', { name: 'PC Windows' }));
-      expect(screen.queryByRole('button', { name: 'Copiar comando' })).not.toBeInTheDocument();
-      expect(screen.queryByRole('link', { name: 'Abrir SSH' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Copy command' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Open SSH' })).not.toBeInTheDocument();
       expect(detailRequests()).toEqual([network, progbox, tensor, windows].map(item => inventory + '/' + item.id));
     } finally {
       localStorage.removeItem(preference);
@@ -346,8 +350,8 @@ describe('Mapa do Inventário', () => {
       if (id === windows.id) return failure(403, 'forbidden');
     } });
     renderApp('/inventory/map');
-    const graph = await screen.findByRole('region', { name: 'Relações do Inventário' });
-    await userEvent.click(within(graph).getByText('Recursos sem relações no mapa'));
+    const graph = await screen.findByRole('region', { name: 'Inventory relationships' });
+    await userEvent.click(within(graph).getByText('Resources without relationships'));
     await userEvent.click(within(graph).getByRole('button', { name: 'progbox' }));
     const request = http.mock.calls.find(([url]) => new URL(String(url)).pathname === inventory + '/' + progbox.id);
     expect(request?.[1]?.signal?.aborted).toBe(false);
@@ -355,34 +359,59 @@ describe('Mapa do Inventário', () => {
     expect(request?.[1]?.signal?.aborted).toBe(true);
     await act(async () => finishProgbox(json({ ...progbox, ssh_alias: 'progbox' })));
     const panel = screen.getByRole('region', { name: 'PC Windows' });
-    expect(within(panel).getByRole('link', { name: 'Abrir ficha de PC Windows' })).toBeVisible();
-    expect(within(panel).queryByRole('button', { name: 'Copiar comando' })).not.toBeInTheDocument();
-    expect(within(panel).queryByRole('link', { name: 'Abrir SSH' })).not.toBeInTheDocument();
+    expect(within(panel).getByRole('link', { name: 'Open details for PC Windows' })).toBeVisible();
+    expect(within(panel).queryByRole('button', { name: 'Copy command' })).not.toBeInTheDocument();
+    expect(within(panel).queryByRole('link', { name: 'Open SSH' })).not.toBeInTheDocument();
   });
 
   it('a ligação direta expande da rede até ecEng e volta à visão geral', async () => {
     setup({ overview: laboratory, readCheck: { ...check, ipv4: '10.10.77.160' } });
     renderApp(focusedEceng);
-    const graph = await screen.findByRole('region', { name: 'Relações do Inventário' });
+    const graph = await screen.findByRole('region', { name: 'Inventory relationships' });
     for (const resource of ['ppmatrix', 'Proxmox', 'pve02', 'eceng-final']) {
-      expect(await within(graph).findByRole('button', { name: 'Recolher ' + resource }))
+      expect(await within(graph).findByRole('button', { name: 'Collapse ' + resource }))
         .toHaveAttribute('aria-expanded', 'true');
     }
     expect(within(graph).getByRole('button', { name: /^ecEng/ })).toHaveAttribute('aria-pressed', 'true');
     for (const [name, label, type] of [
-      ['ppmatrix', 'Rede', 'network'],
+      ['ppmatrix', 'Network', 'network'],
       ['Proxmox', 'Cluster', 'cluster'],
-      ['pve02', 'Host físico', 'physical_host'],
-      ['eceng-final', 'Máquina virtual', 'virtual_machine'],
-      ['ecEng', 'Contentor', 'container'],
+      ['pve02', 'Physical host', 'physical_host'],
+      ['eceng-final', 'Virtual machine', 'virtual_machine'],
+      ['ecEng', 'Container', 'container'],
     ] as const) {
       const node = within(graph).getByRole('button', { name });
       expect(within(node).getByText(label)).toHaveClass('resource-kind');
       expect(within(node).getByText(label)).toHaveAttribute('data-kind', type);
     }
     expect(await screen.findByText('TCP 10.10.77.160:443')).toBeVisible();
-    await userEvent.click(screen.getByRole('link', { name: 'Ver mapa completo' }));
+    await userEvent.click(screen.getByRole('link', { name: 'View full map' }));
     expect(await screen.findByRole('button', { name: /^PC Windows/ })).toBeVisible();
   });
 
+});
+
+it('restores partial and collapsed trees after remounts, including a renamed branch', async () => {
+  const overview = { ...laboratory };
+  setup({ overview, canMonitor: false });
+  const actor = userEvent.setup();
+  const first = renderApp('/inventory/map');
+  await actor.click(await screen.findByRole('button', { name: 'Expand all' }));
+  await actor.click(screen.getByRole('button', { name: 'Collapse Proxmox' }));
+  expect(screen.getByRole('button', { name: 'Collapse ppmatrix' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'pve02' })).not.toBeInTheDocument();
+  first.unmount();
+
+  overview.resources = [...overview.resources].reverse().map(resource => resource.id === cluster.id
+    ? { ...resource, display_name: 'Renamed cluster' } : resource);
+  const reopened = renderApp('/inventory/map');
+  expect(await screen.findByRole('button', { name: 'Expand Renamed cluster' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Collapse ppmatrix' })).toBeVisible();
+  await actor.click(screen.getByRole('button', { name: 'Collapse all' }));
+  reopened.unmount();
+
+  renderApp('/inventory/map');
+  expect(await screen.findByRole('button', { name: 'Expand ppmatrix' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Renamed cluster' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'progbox' })).not.toBeInTheDocument();
 });

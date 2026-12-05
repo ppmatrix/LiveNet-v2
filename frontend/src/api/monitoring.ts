@@ -36,11 +36,11 @@ export interface Overview extends Page<OverviewCheck> {
   events:OverviewEvent[];
 }
 export const problemLabels = {
-  outage: 'Indisponível',
-  stale: 'Sem observação recente',
-  no_results: 'Ainda sem resultados',
-  no_evidence: 'Sem observações válidas',
-  clock_uncertain: 'Hora da observação por confirmar',
+  outage: 'Unavailable',
+  stale: 'No recent observation',
+  no_results: 'No results yet',
+  no_evidence: 'No valid observations',
+  clock_uncertain: 'Observation time unconfirmed',
 };
 type ProblemKind = keyof typeof problemLabels;
 interface MonitoringProblem {

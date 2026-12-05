@@ -38,43 +38,43 @@ export function ResourceIdentifiersSection({resourceId,archived,resourceRefreshi
     if(busy.current)return;busy.current=true;setPending(true);
     try {
       await getIdentifiers(resourceId,'all',1);
-      setUncertain(false);setClosing(null);setConflict(null);setError('Leitura atualizada. Reveja as associações antes de uma nova ação.');
+      setUncertain(false);setClosing(null);setConflict(null);setError('Data refreshed. Review the associations before trying again.');
       view('active');retry();onChanged();
     } catch(failure){setError(errorMessage(failure));}
     finally{busy.current=false;setPending(false);}
   }
   return <section className={inline?undefined:'surface detail-panel attributes-panel'} aria-labelledby={formId+'-title'}>
-    {inline?<h4 id={formId+'-title'}>Registar IPv4 para o check</h4>:<h2 id={formId+'-title'}>Identificadores</h2>}
-    <p>IPv4 declarados manualmente não comprovam identidade exclusiva ou disponibilidade. Não é efetuado contacto de rede.</p>
-    {!inline&&<div className="page-actions"><button type="button" className="button button-secondary" onClick={()=>view('active')} disabled={pending}>IPv4 ativos</button>
-      <button type="button" className="button button-secondary" onClick={()=>view('closed')} disabled={pending}>Histórico de identificadores</button></div>}
-    {result.status==='loading'&&<Loading label="A carregar identificadores…"/>}
+    {inline?<h4 id={formId+'-title'}>Register IPv4 for the check</h4>:<h2 id={formId+'-title'}>Identifiers</h2>}
+    <p>Manually registered IPv4 addresses are recorded without contacting the device.</p>
+    {!inline&&<div className="page-actions"><button type="button" className="button button-secondary" onClick={()=>view('active')} disabled={pending}>Active IPv4 addresses</button>
+      <button type="button" className="button button-secondary" onClick={()=>view('closed')} disabled={pending}>Identifier history</button></div>}
+    {result.status==='loading'&&<Loading label="Loading identifiers…"/>}
     {result.status==='error'&&<ErrorNotice message={errorMessage(result.error)} retry={retry}/>}
-    {!inline&&data&&<>{!data.items.length?<p>{state==='active'?'Sem IPv4 ativos.':'Sem associações encerradas.'}</p>:<div className="table-scroll"><table><caption>{state==='active'?'IPv4 ativos':'Associações encerradas'}</caption>
-      <thead><tr><th>IPv4</th><th>Namespace</th><th>Proveniência</th><th>Validade</th><th>Ação</th></tr></thead>
+    {!inline&&data&&<>{!data.items.length?<p>{state==='active'?'No active IPv4 addresses.':'No closed associations.'}</p>:<div className="table-scroll"><table><caption>{state==='active'?'Active IPv4 addresses':'Closed associations'}</caption>
+      <thead><tr><th>IPv4</th><th>Namespace</th><th>Source</th><th>Validity</th><th>Action</th></tr></thead>
       <tbody>{data.items.map(item=><tr key={item.id}><td>{item.normalized_value}{item.identifier_value!==item.normalized_value&&<p>Original: {item.identifier_value}</p>}</td>
-        <td>{item.namespace??'Sem contexto declarado'}</td><td>{item.source_type==='manual'?'Declaração manual':item.source_type}</td>
-        <td>{formatDate(item.valid_from)} — {item.valid_until?formatDate(item.valid_until):'Em aberto'}{item.network_admission==='closing'&&<p>Encerramento pendente: admissões bloqueadas.</p>}</td>
-        <td>{editor&&item.source_type==='manual'&&item.state==='active'&&<button type="button" className="button button-secondary" disabled={pending||uncertain||resourceRefreshing} onClick={()=>setClosing(item)}>{item.network_admission==='closing'?'Concluir encerramento':'Encerrar'} {item.normalized_value}</button>}</td></tr>)}</tbody>
+        <td>{item.namespace??'No context recorded'}</td><td>{item.source_type==='manual'?'Manual registration':item.source_type}</td>
+        <td>{formatDate(item.valid_from)} — {item.valid_until?formatDate(item.valid_until):'Open'}{item.network_admission==='closing'&&<p>Closure pending · New admissions are blocked.</p>}</td>
+        <td>{editor&&item.source_type==='manual'&&item.state==='active'&&<button type="button" className="button button-secondary" disabled={pending||uncertain||resourceRefreshing} onClick={()=>setClosing(item)}>{item.network_admission==='closing'?'Finish closing':'Close'} {item.normalized_value}</button>}</td></tr>)}</tbody>
     </table></div>}
-    <div className="pagination"><p>Página {data.page} · {data.total} identificadores</p><div>
-      <button type="button" className="button button-secondary" disabled={pending||data.page<=1} onClick={()=>setPage(page-1)}>Identificadores anteriores</button>
-      <button type="button" className="button button-secondary" disabled={pending||data.page*data.per_page>=data.total} onClick={()=>setPage(page+1)}>Identificadores seguintes</button></div></div></>}
+    <div className="pagination"><p>Page {data.page} · {data.total} identifiers</p><div>
+      <button type="button" className="button button-secondary" disabled={pending||data.page<=1} onClick={()=>setPage(page-1)}>Previous identifiers</button>
+      <button type="button" className="button button-secondary" disabled={pending||data.page*data.per_page>=data.total} onClick={()=>setPage(page+1)}>Next identifiers</button></div></div></>}
     {error&&<ErrorNotice message={error}/>}
-    {uncertain&&<p role="status">Resultado incerto. Consulte os identificadores antes de qualquer nova ação. A escrita não será repetida automaticamente.</p>}
-    {uncertain&&<button type="button" className="button button-secondary" disabled={pending} onClick={()=>void review()}>Consultar identificadores atuais</button>}
+    {uncertain&&<p role="status">The result is uncertain. Review the identifiers before trying again.</p>}
+    {uncertain&&<button type="button" className="button button-secondary" disabled={pending} onClick={()=>void review()}>Check current identifiers</button>}
     {editor&&<form onSubmit={e=>{e.preventDefault();void mutate();}}>
-      <label htmlFor={formId+'-ipv4'}>Endereço IPv4</label><input id={formId+'-ipv4'} value={value} maxLength={64} disabled={pending||uncertain||resourceRefreshing} onChange={e=>{setValue(e.target.value);setConflict(null);}}/>
-      <label htmlFor={formId+'-namespace'}>Namespace lógico</label><input id={formId+'-namespace'} value={namespace} maxLength={255} disabled={pending||uncertain||resourceRefreshing} onChange={e=>{setNamespace(e.target.value);setConflict(null);}}/>
-      <button className="button" disabled={!data||pending||uncertain||resourceRefreshing||!value||!namespace}>{inline?'Registar IPv4':'Adicionar IPv4'}</button>
+      <label htmlFor={formId+'-ipv4'}>IPv4 address</label><input id={formId+'-ipv4'} value={value} maxLength={64} disabled={pending||uncertain||resourceRefreshing} onChange={e=>{setValue(e.target.value);setConflict(null);}}/>
+      <label htmlFor={formId+'-namespace'}>Logical namespace</label><input id={formId+'-namespace'} value={namespace} maxLength={255} disabled={pending||uncertain||resourceRefreshing} onChange={e=>{setNamespace(e.target.value);setConflict(null);}}/>
+      <button className="button" disabled={!data||pending||uncertain||resourceRefreshing||!value||!namespace}>{inline?'Register IPv4':'Add IPv4'}</button>
     </form>}
-    {conflict&&editor&&<div role="group" aria-label="Revisão da coincidência"><p>Existem associações coincidentes. Não ocorrerá fusão ou transferência.</p>
-      <p>{conflict.visible_total} coincidências autorizadas; {conflict.conflicts.length} apresentadas.</p>
-      {conflict.truncated&&<p role="status">Lista parcial: existem mais coincidências autorizadas do que as 20 apresentadas. A confirmação abrange a revisão integral das associações.</p>}
-      <ul>{conflict.conflicts.map(c=><li key={c.identifier_id}><Link to={'/inventory/'+encodeURIComponent(c.resource_id)}>Consultar recurso coincidente</Link></li>)}</ul>
-      <button type="button" className="button" disabled={pending||uncertain||resourceRefreshing||!data} onClick={()=>void mutate(false,conflict)}>Confirmo a coexistência neste namespace</button></div>}
-    {closing&&editor&&<div role="group" aria-label="Confirmação de encerramento"><p>Encerrar {closing.normalized_value} em {closing.namespace}? O histórico será preservado.</p>
-      <button type="button" className="button" disabled={pending||uncertain||resourceRefreshing||!data} onClick={()=>void mutate(true)}>Confirmar encerramento</button>
-      <button type="button" className="button button-secondary" disabled={pending} onClick={()=>setClosing(null)}>Cancelar encerramento</button></div>}
+    {conflict&&editor&&<div role="group" aria-label="Review matches"><p>Matching associations exist. You can confirm that they coexist.</p>
+      <p>{conflict.visible_total} authorized matches, {conflict.conflicts.length} shown.</p>
+      {conflict.truncated&&<p role="status">Only the first 20 authorized matches are shown. Confirmation covers all matching associations.</p>}
+      <ul>{conflict.conflicts.map(c=><li key={c.identifier_id}><Link to={'/inventory/'+encodeURIComponent(c.resource_id)}>View matching resource</Link></li>)}</ul>
+      <button type="button" className="button" disabled={pending||uncertain||resourceRefreshing||!data} onClick={()=>void mutate(false,conflict)}>I confirm these associations can coexist in this namespace</button></div>}
+    {closing&&editor&&<div role="group" aria-label="Confirm closure"><p>Close {closing.normalized_value} in {closing.namespace}? The association will remain in the history.</p>
+      <button type="button" className="button" disabled={pending||uncertain||resourceRefreshing||!data} onClick={()=>void mutate(true)}>Confirm closure</button>
+      <button type="button" className="button button-secondary" disabled={pending} onClick={()=>setClosing(null)}>Cancel closure</button></div>}
   </section>;
 }

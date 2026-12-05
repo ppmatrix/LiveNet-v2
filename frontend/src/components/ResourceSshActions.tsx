@@ -13,7 +13,7 @@ export function ResourceSshActions({ alias }: { alias: string }) {
       return false;
     }
   });
-  if (!SSH_ALIAS.test(alias)) return <span>Alias por rever.</span>;
+  if (!SSH_ALIAS.test(alias)) return <span>Check the SSH alias.</span>;
   const command = 'ssh ' + alias;
 
   function setLauncher(confirmed: boolean) {
@@ -29,23 +29,23 @@ export function ResourceSshActions({ alias }: { alias: string }) {
   async function copy() {
     try {
       await navigator.clipboard.writeText(command);
-      setFeedback('Comando copiado.');
+      setFeedback('Command copied.');
     } catch {
-      setFeedback('Selecione o comando e copie-o manualmente.');
+      setFeedback('Select the command and copy it manually.');
     }
   }
 
   return <>
     <code>{command}</code>
     <div className="page-actions">
-      <button type="button" className="button button-secondary" onClick={() => void copy()}>Copiar comando</button>
-      {windows && enabled && <a className="button button-secondary" href={'livenet-ssh:' + alias}>Abrir SSH</a>}
+      <button type="button" className="button button-secondary" onClick={() => void copy()}>Copy command</button>
+      {windows && enabled && <a className="button button-secondary" href={'livenet-ssh:' + alias}>Open SSH</a>}
     </div>
     {windows && <details>
-      <summary>Lançador SSH no Windows</summary>
+      <summary>Windows SSH launcher</summary>
       <label className="ssh-launcher-confirmation">
         <input type="checkbox" checked={enabled} onChange={event => setLauncher(event.target.checked)} />
-        Já instalei o lançador neste computador.
+        I have installed the launcher on this computer.
       </label>
     </details>}
     {feedback && <p role="status">{feedback}</p>}

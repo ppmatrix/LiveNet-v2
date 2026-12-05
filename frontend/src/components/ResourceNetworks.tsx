@@ -13,21 +13,21 @@ export function ResourceNetworks({ resourceId, canEdit }: { resourceId: string; 
   const [dialog, setDialog] = useState<{ previous?: NetworkLink }>();
   const heading = useId();
   return <section className="surface detail-panel attributes-panel" aria-labelledby={heading}>
-    <h2 id={heading}>Redes</h2>
-    {result.status === 'loading' && <Loading label="A consultar ligações à rede…" />}
+    <h2 id={heading}>Networks</h2>
+    {result.status === 'loading' && <Loading label="Loading network links…" />}
     {result.status === 'error' && <p>
-      Não foi possível confirmar as ligações à rede. <button type="button" className="button button-secondary"
-        onClick={retry}>Consultar novamente</button>
+      Could not confirm network links. <button type="button" className="button button-secondary"
+        onClick={retry}>Reload</button>
     </p>}
     {result.status === 'success' && (result.data.length ? <ul className="resource-network-list">
       {result.data.map(network => <li key={network.id}>
         <Link className="resource-link" to={'/inventory/' + encodeURIComponent(network.id)}>{network.display_name}</Link>
         {canEdit && network.editable && !dialog && <button type="button" className="button button-secondary"
-          onClick={() => setDialog({ previous: network })}>Alterar ligação a {network.display_name}</button>}
+          onClick={() => setDialog({ previous: network })}>Change link to {network.display_name}</button>}
       </li>)}
-    </ul> : <p>Sem ligações de rede registadas.</p>)}
+    </ul> : <p>No network links recorded.</p>)}
     {canEdit && !dialog && result.status === 'success' &&
-      <button type="button" className="button button-secondary" onClick={() => setDialog({})}>Ligar a rede</button>}
+      <button type="button" className="button button-secondary" onClick={() => setDialog({})}>Link to a network</button>}
     {canEdit && dialog && <NetworkForm resourceId={resourceId} previous={dialog.previous}
       onCancel={() => setDialog(undefined)} onSaved={() => {setDialog(undefined);retry();}} />}
   </section>;
@@ -65,20 +65,20 @@ function NetworkForm({ resourceId, previous, onCancel, onSaved }: {
     } finally {setPending(false);}
   }
   return <form onSubmit={event => {event.preventDefault();void save();}}>
-    {previous && <p>Alterar ligação a {previous.display_name}.</p>}
-    {result.status === 'loading' && <Loading label="A consultar redes existentes…" />}
+    {previous && <p>Change link to {previous.display_name}.</p>}
+    {result.status === 'loading' && <Loading label="Loading networks…" />}
     {result.status === 'error' && <ErrorNotice message={errorMessage(result.error)} retry={retry} />}
-    {result.status === 'success' && networks.length === 0 && <p>Sem redes ativas no Inventário.</p>}
-    <label htmlFor={field}>Rede existente</label>
+    {result.status === 'success' && networks.length === 0 && <p>No active networks in Inventory.</p>}
+    <label htmlFor={field}>Existing network</label>
     <select id={field} value={valid ? selected : ''} disabled={pending || !networks.length}
       onChange={event => setSelected(event.target.value)}>
-      <option value="">Selecione uma rede</option>
+      <option value="">Select a network</option>
       {networks.map(network => <option key={network.id} value={network.id}>{network.display_name}</option>)}
     </select>
     {error && <ErrorNotice message={error} />}
     <div className="page-actions">
-      <button type="submit" className="button" disabled={pending || !valid}>Guardar ligação</button>
-      <button type="button" className="button button-secondary" disabled={pending} onClick={onCancel}>Cancelar</button>
+      <button type="submit" className="button" disabled={pending || !valid}>Save network link</button>
+      <button type="button" className="button button-secondary" disabled={pending} onClick={onCancel}>Cancel</button>
     </div>
   </form>;
 }

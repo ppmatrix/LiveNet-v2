@@ -1,6 +1,6 @@
 export class ApiError extends Error {
   constructor(public readonly status: number, public readonly code: string, public readonly details?: unknown) {
-    super('Pedido à API não concluído.');
+    super('API request failed.');
     this.name = 'ApiError';
   }
 }
@@ -11,51 +11,53 @@ export function isAbort(error: unknown): boolean {
 }
 
 export function errorMessage(error: unknown): string {
-  if (!(error instanceof ApiError)) return 'Não foi possível concluir o pedido.';
+  if (!(error instanceof ApiError)) return 'The request could not be completed.';
   if (error.code === 'invalid_origin' || error.code === 'https_required') {
-    return 'O acesso requer a origem HTTPS autorizada. Verifique o endereço da aplicação.';
+    return 'Use the authorized HTTPS address to access LiveNet.';
   }
-  if (error.code === 'invalid_csrf') return 'A proteção do pedido expirou ou é inválida. Tente novamente.';
-  if (error.code === 'invalid_credentials') return 'Nome de utilizador ou palavra-passe inválidos.';
-  if (error.status === 401) return 'A sessão terminou. Inicie sessão novamente.';
-  if (error.status === 403) return 'Não tem permissão para aceder a este conteúdo.';
-  if (error.status === 404) return 'Recurso não encontrado ou não acessível.';
-  if (error.code === 'discovery_invalid_range') return 'Indique um intervalo IPv4 válido, com o primeiro endereço antes do último.';
-  if (error.code === 'discovery_out_of_scope') return 'O alvo está fora da rede autorizada ou inclui o endereço de rede ou broadcast.';
-  if (error.code === 'discovery_job_timeout_too_short') return 'O prazo global é insuficiente para a rede inteira. Atualize os limites em Administração ou selecione um intervalo.';
-  if (error.code === 'discovery_target_limit') return 'O intervalo excede o limite de alvos por execução. Reduza o intervalo ou ajuste o limite em Administração.';
-  if (error.code === 'discovery_policy_busy') return 'Aguarde que as execuções e reservas da Descoberta terminem.';
-  if (error.code === 'discovery_policy_invalid') return 'Reveja as redes IPv4 privadas, as portas TCP e os limites de execução.';
-  if (error.code === 'discovery_busy') return 'O limite de execuções foi atingido. Aguarde ou cancele uma execução.';
-  if (error.code === 'discovery_not_configured') return 'A Descoberta precisa de redes autorizadas pelo administrador.';
-  if (error.code === 'discovery_not_ready') return 'A Descoberta não está pronta para executar. Consulte o estado operacional antes de iniciar outro pedido.';
-  if (error.code === 'discovery_matches_review') return 'Existem possíveis correspondências. Volte à Descoberta e reveja o candidato antes de confirmar um recurso distinto.';
-  if (error.code === 'version_conflict') return 'O recurso foi alterado entretanto. Os seus valores foram mantidos. Cancele para consultar a versão atual antes de voltar a editar.';
-  if (error.code === 'resource_archived') return 'Este recurso está arquivado e não pode ser editado.';
-  if (error.code === 'network_link_changed') return 'A ligação mudou entretanto. Consulte as ligações atuais antes de guardar.';
-  if (error.code === 'network_link_scheduled') return 'Já existe uma ligação futura a esta rede.';
-  if (error.code === 'network_link_read_only') return 'A ligação pertence a outra integração.';
-  if (error.code === 'inactive_network_link') return 'O recurso e a rede selecionada têm de estar ativos.';
-  if (error.code === 'invalid_ipv4') return 'Indique um endereço IPv4 decimal válido, sem máscara ou porta.';
-  if (error.code === 'invalid_namespace') return 'Indique um namespace explícito em minúsculas, sem espaços.';
-  if (error.code === 'identifier_conflict') return 'Existe uma associação coincidente. Reveja-a antes de confirmar.';
-  if (error.code === 'conflict_changed') return 'As associações coincidentes mudaram. Reveja novamente antes de confirmar.';
-  if (error.code === 'identifier_read_only') return 'Apenas associações manuais podem ser encerradas aqui.';
-  if (error.code === 'temporal_conflict') return 'A ordem temporal não pôde ser confirmada. Consulte o administrador.';
-  if (error.code === 'check_must_be_disabled') return 'Desabilite o check antes de editar a configuração. A edição não habilita o check.';
-  if (error.code === 'identifier_closed') return 'A associação IPv4 está encerrada ou em encerramento. Selecione uma associação válida.';
-  if (error.code === 'idempotency_conflict') return 'A chave do pedido já corresponde a outra ação. Consulte o estado atual.';
-  if (error.code === 'check_already_configured') return 'Já existe um check para este destino. Consulte a configuração atual em Disponibilidade.';
-  if (error.code === 'target_authorization_required') return 'Falta autorizar este IP e porta para o recurso. Use a autorização no formulário do check ou peça a um operador de Monitoring.';
-  if (error.code === 'target_outside_scope') return 'Este IP ou porta está fora do âmbito de rede de Monitoring. Confirme o destino ou contacte o administrador.';
-  if (error.code === 'target_authorization_paused') return 'A autorização está indisponível enquanto o controlador estiver pausado.';
-  if (error.code === 'target_authorization_unavailable') return 'A autorização pelo portal ainda não está disponível nesta instalação.';
-  if (error.code === 'target_not_allowed') return 'O alvo ou recurso não está autorizado para habilitação.';
-  if (error.status === 429) return 'Demasiadas tentativas. Aguarde antes de tentar novamente.';
-  if (error.code === 'network_error') return 'Não foi possível contactar o servidor. Verifique a ligação.';
-  if (error.code === 'invalid_response') return 'O servidor devolveu uma resposta incompatível.';
-  if (error.status >= 500) return 'O serviço está indisponível. Tente novamente mais tarde.';
-  return 'Não foi possível concluir o pedido. Verifique os dados e tente novamente.';
+  if (error.code === 'invalid_csrf') return 'The security token expired or is invalid. Try again.';
+  if (error.code === 'invalid_credentials') return 'Invalid username or password.';
+  if (error.status === 401) return 'Your session has ended. Sign in again.';
+  if (error.status === 403) return 'You do not have permission to access this content.';
+  if (error.status === 404) return 'Resource not found or inaccessible.';
+  if (error.code === 'discovery_invalid_range') return 'Enter a valid IPv4 range with the start address before the end address.';
+  if (error.code === 'discovery_out_of_scope') return 'The target is outside the authorized network or includes its network or broadcast address.';
+  if (error.code === 'discovery_job_timeout_too_short') return 'The time limit is too short for the entire network. Adjust the limits in Administration or select a range.';
+  if (error.code === 'discovery_target_limit') return 'The range exceeds the target limit per run. Narrow the range or adjust the limit in Administration.';
+  if (error.code === 'discovery_policy_busy') return 'Wait for Discovery runs and reservations to finish.';
+  if (error.code === 'discovery_policy_invalid') return 'Review the private IPv4 networks, TCP ports, and run limits.';
+  if (error.code === 'discovery_busy') return 'The run limit has been reached. Wait or cancel a run.';
+  if (error.code === 'discovery_not_configured') return 'An administrator must authorize networks for Discovery.';
+  if (error.code === 'discovery_not_ready') return 'Discovery is not ready. Check its operational status before starting another run.';
+  if (error.code === 'discovery_matches_review') return 'Potential matches exist. Return to Discovery and review the candidate before confirming a separate resource.';
+  if (error.code === 'version_conflict') return 'The resource changed while you were editing. Your entries are still in the form. Cancel and review the latest version before editing again.';
+  if (error.code === 'resource_archived') return 'Archived resources cannot be edited.';
+  if (error.code === 'network_link_changed') return 'The link changed while you were editing. Review the current links before saving.';
+  if (error.code === 'network_link_scheduled') return 'A link to this network is already scheduled.';
+  if (error.code === 'network_link_read_only') return 'The link is managed by another integration.';
+  if (error.code === 'inactive_network_link') return 'The resource and selected network must both be active.';
+  if (error.code === 'invalid_ipv4') return 'Enter a valid decimal IPv4 address without a subnet mask or port.';
+  if (error.code === 'invalid_namespace') return 'Enter a lowercase namespace without spaces.';
+  if (error.code === 'identifier_conflict') return 'A matching association exists. Review it before confirming.';
+  if (error.code === 'conflict_changed') return 'Matching associations have changed. Review them again before confirming.';
+  if (error.code === 'identifier_read_only') return 'Only manual associations can be closed here.';
+  if (error.code === 'temporal_conflict') return 'The event order could not be confirmed. Contact the administrator.';
+  if (error.code === 'check_must_be_disabled') return 'Disable the check before editing its configuration. The check will stay disabled after saving.';
+  if (error.code === 'identifier_closed') return 'The IPv4 association is closed or closing. Select an active association.';
+  if (error.code === 'idempotency_conflict') return 'The request key is already associated with another action. Check the current status.';
+  if (error.code === 'check_already_configured') return 'A check already exists for this target. Review it under Availability.';
+  if (error.code === 'target_authorization_required') return 'This IP and port still need authorization for the resource. Authorize the target in the check form or contact a Monitoring operator.';
+  if (error.code === 'target_outside_scope') return 'This IP or port is outside the Monitoring network scope. Verify the target or contact the administrator.';
+  if (error.code === 'target_authorization_paused') return 'Authorization is unavailable while the controller is paused.';
+  if (error.code === 'target_authorization_unavailable') return 'Authorization through the portal is unavailable in this installation.';
+  if (error.code === 'target_not_allowed') return 'The target or resource is not authorized for this check.';
+  if (error.code === 'invalid_image') return 'Choose a valid still JPEG, PNG or WebP image up to 768 KiB and 4096 pixels per side.';
+  if (error.status === 413) return 'The request is too large.';
+  if (error.status === 429) return 'Too many attempts. Wait before trying again.';
+  if (error.code === 'network_error') return 'Could not reach the server. Check your connection.';
+  if (error.code === 'invalid_response') return 'The server returned an unexpected response.';
+  if (error.status >= 500) return 'The service is unavailable. Try again later.';
+  return 'The request could not be completed. Check your entries and try again.';
 }
 
 export function apiUrl(path: string, base = import.meta.env.VITE_API_BASE_URL || '/api/v1'): URL {
@@ -91,13 +93,14 @@ export async function request(path: string, options: RequestOptions = {}): Promi
     if(options.idempotencyKey)headers['Idempotency-Key']=options.idempotencyKey;
     if(options.ifMatch)headers['If-Match']=options.ifMatch;
   }
-  if (options.body !== undefined) headers['Content-Type'] = 'application/json';
+  const form = options.body instanceof FormData;
+  if (options.body !== undefined && !form) headers['Content-Type'] = 'application/json';
   let response: Response;
   try {
     response = await fetch(url, {
       method, headers, credentials: 'include', cache: 'no-store', redirect: 'error',
       signal: options.signal,
-      ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
+      ...(options.body === undefined ? {} : { body: form ? options.body as FormData : JSON.stringify(options.body) }),
     });
   } catch (error) {
     if (isAbort(error)) throw error;

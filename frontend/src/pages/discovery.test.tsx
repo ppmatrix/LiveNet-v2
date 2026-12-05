@@ -37,19 +37,19 @@ describe('Descoberta manual',()=>{
       return json(saved);
     });
     renderApp('/discovery');
-    await userEvent.selectOptions(await screen.findByLabelText('Âmbito da execução'),'range');
-    await userEvent.type(screen.getByLabelText('Intervalo início-fim'),'10.42.0.4 - 10.42.0.5');
-    expect(screen.getByText(/timeout por ligação 0\.2s/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button',{name:'Iniciar descoberta'}));
+    await userEvent.selectOptions(await screen.findByLabelText('Run scope'),'range');
+    await userEvent.type(screen.getByLabelText('Start-end range'),'10.42.0.4 - 10.42.0.5');
+    expect(screen.getByText(/connection timeout 0\.2s/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button',{name:'Start Discovery'}));
     expect(await screen.findByRole('progressbar')).toHaveAttribute('value','2');
-    await userEvent.click(await screen.findByRole('link',{name:'Rever candidato'}));
-    expect(await screen.findByText('Nome: não obtido. Tipo: não determinado.')).toBeInTheDocument();
-    expect(screen.getByLabelText('Nome')).toHaveValue('');expect(screen.getByLabelText('Tipo de recurso')).toHaveValue('');
-    await userEvent.type(screen.getByLabelText('Nome'),'Máquina revista');
-    await userEvent.click(screen.getByRole('button',{name:'Guardar recurso'}));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Selecione o tipo');expect(writes).toHaveLength(1);
-    await userEvent.selectOptions(screen.getByLabelText('Tipo de recurso'),'service');
-    await userEvent.click(screen.getByRole('button',{name:'Guardar recurso'}));
+    await userEvent.click(await screen.findByRole('link',{name:'Review candidate'}));
+    expect(await screen.findByText('Name unavailable. Type unknown.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Name')).toHaveValue('');expect(screen.getByLabelText('Resource type')).toHaveValue('');
+    await userEvent.type(screen.getByLabelText('Name'),'Máquina revista');
+    await userEvent.click(screen.getByRole('button',{name:'Save resource'}));
+    expect(await screen.findByRole('alert')).toHaveTextContent('select a resource type');expect(writes).toHaveLength(1);
+    await userEvent.selectOptions(screen.getByLabelText('Resource type'),'service');
+    await userEvent.click(screen.getByRole('button',{name:'Save resource'}));
     await screen.findByRole('heading',{name:'Máquina revista'});expect(writes).toHaveLength(2);
     expect(JSON.parse(String(writes[1]!.body)).resource).not.toHaveProperty('credentials');
   });
@@ -65,12 +65,12 @@ describe('Descoberta manual',()=>{
       whole_network:{'10.43.0.0/24':{targets:254,connection_seconds:25.4},
         '10.42.0.0/24':{targets:254,connection_seconds:25.4}}});
     renderApp('/discovery');
-    const networks=await screen.findByLabelText('Rede IPv4 autorizada');
+    const networks=await screen.findByLabelText('Authorized IPv4 network');
     expect(networks).toHaveValue('10.43.0.0/24');
-    expect(screen.getByText('Portas autorizadas nesta rede: TCP 22.')).toBeVisible();
+    expect(screen.getByText('Authorized ports on this network: TCP 22.')).toBeVisible();
     await userEvent.selectOptions(networks,'10.42.0.0/24');
-    expect(screen.getByText('Portas autorizadas nesta rede: TCP 443.')).toBeVisible();
-    await userEvent.click(screen.getByRole('button',{name:'Iniciar descoberta'}));
+    expect(screen.getByText('Authorized ports on this network: TCP 443.')).toBeVisible();
+    await userEvent.click(screen.getByRole('button',{name:'Start Discovery'}));
     const progress=await screen.findByRole('progressbar');
     expect(progress).toHaveAttribute('max','254');
     expect(progress).toHaveAttribute('value','254');
@@ -85,13 +85,13 @@ describe('Descoberta manual',()=>{
       ...(reported ? {whole_network:{'10.42.0.0/24':{targets:254,connection_seconds:170}}} : {}),
     });
     renderApp('/discovery');
-    expect(await screen.findByText(/254 alvos · até 170 s/)).toBeVisible();
-    expect(screen.getByRole('alert')).toHaveTextContent('O prazo global é insuficiente');
-    const start=screen.getByRole('button',{name:'Iniciar descoberta'});
+    expect(await screen.findByText(/254 targets · up to 170 s/)).toBeVisible();
+    expect(screen.getByRole('alert')).toHaveTextContent('The time limit is too short');
+    const start=screen.getByRole('button',{name:'Start Discovery'});
     expect(start).toBeDisabled();
     await userEvent.click(start);
     expect(mock.mock.calls.some(([, options])=>options?.method==='POST')).toBe(false);
-    await userEvent.selectOptions(screen.getByLabelText('Âmbito da execução'),'range');
+    await userEvent.selectOptions(screen.getByLabelText('Run scope'),'range');
     expect(start).toBeEnabled();
   });
 
@@ -111,12 +111,12 @@ describe('Descoberta manual',()=>{
       return json({items:[]});
     });
     renderApp('/discovery');
-    const start=await screen.findByRole('button',{name:'Iniciar descoberta'});
+    const start=await screen.findByRole('button',{name:'Start Discovery'});
     expect(start).toBeEnabled();
     await userEvent.click(start);
-    expect(await screen.findByRole('alert')).toHaveTextContent('O prazo global é insuficiente');
-    expect(screen.getByRole('button',{name:'Iniciar descoberta'})).toBeDisabled();
-    expect(screen.getByText(/execução até 15s/)).toBeVisible();
+    expect(await screen.findByRole('alert')).toHaveTextContent('The time limit is too short');
+    expect(screen.getByRole('button',{name:'Start Discovery'})).toBeDisabled();
+    expect(screen.getByText(/run time limit 15s/)).toBeVisible();
     expect(writes).toBe(1);
     expect(mock.mock.calls.filter(([url])=>String(url).endsWith('/discovery/config'))).toHaveLength(2);
   });
@@ -124,30 +124,30 @@ describe('Descoberta manual',()=>{
   it('mostra os limites guardados na execução mesmo após alteração da configuração',async()=>{
     http(()=>json({...job,policy:{...config.policy,job_timeout:15,target_timeout:3,concurrency:1}}));
     renderApp('/discovery/jobs/'+job.id);
-    expect(await screen.findByText(/Prazo global: 15 s · Timeout por ligação: 3 s/)).toHaveTextContent('Concorrência: 1');
+    expect(await screen.findByText(/Run time limit: 15 s · Connection timeout: 3 s/)).toHaveTextContent('Concurrency: 1');
   });
 
   it.each([
-    ['discovery_out_of_scope','fora da rede autorizada'],
-    ['discovery_invalid_range','intervalo IPv4 válido'],
-    ['discovery_target_limit','excede o limite de alvos'],
+    ['discovery_out_of_scope','outside the authorized network'],
+    ['discovery_invalid_range','valid IPv4 range'],
+    ['discovery_target_limit','exceeds the target limit'],
   ])('preserva alvos após recusa %s do servidor',async(code,message)=>{
     let writes=0;
     http((_,options)=>{if(options.method==='POST'){writes++;return failure(400,code);}return json({items:[]});});
     renderApp('/discovery');
-    await userEvent.selectOptions(await screen.findByLabelText('Âmbito da execução'),'range');
-    await userEvent.type(screen.getByLabelText('Intervalo início-fim'),'8.8.8.8 - 8.8.8.10');
-    await userEvent.click(screen.getByRole('button',{name:'Iniciar descoberta'}));
+    await userEvent.selectOptions(await screen.findByLabelText('Run scope'),'range');
+    await userEvent.type(screen.getByLabelText('Start-end range'),'8.8.8.8 - 8.8.8.10');
+    await userEvent.click(screen.getByRole('button',{name:'Start Discovery'}));
     expect(await screen.findByRole('alert')).toHaveTextContent(message);
-    expect(screen.getByLabelText('Intervalo início-fim')).toHaveValue('8.8.8.8 - 8.8.8.10');expect(writes).toBe(1);
+    expect(screen.getByLabelText('Start-end range')).toHaveValue('8.8.8.8 - 8.8.8.10');expect(writes).toBe(1);
   });
   it('cancela a execução e mostra o estado devolvido pelo servidor',async()=>{
     let cancelled=false;let writes=0;
     http((_,options)=>{if(options.method==='POST'){writes++;cancelled=true;}return json({...job,status:cancelled?'cancelled':'running',processed:0,observations:[]});});
     renderApp('/discovery/jobs/'+job.id);
-    await userEvent.click(await screen.findByRole('button',{name:'Cancelar descoberta'}));
-    await waitFor(()=>expect(screen.getByRole('status')).toHaveTextContent('Cancelada'));
-    expect(screen.queryByRole('button',{name:'Cancelar descoberta'})).not.toBeInTheDocument();expect(writes).toBe(1);
+    await userEvent.click(await screen.findByRole('button',{name:'Cancel Discovery'}));
+    await waitFor(()=>expect(screen.getByRole('status')).toHaveTextContent('Cancelled'));
+    expect(screen.queryByRole('button',{name:'Cancel Discovery'})).not.toBeInTheDocument();expect(writes).toBe(1);
   });
   it('associa manualmente uma possível correspondência sem reativar',async()=>{
     let decision:unknown;
@@ -156,22 +156,22 @@ describe('Descoberta manual',()=>{
       if(url.pathname.includes('/discovery/'))return json({...candidate,possible_matches:[{id:resource.id,display_name:resource.display_name,administrative_state:'archived'}]});
       return json({...resource,administrative_state:'archived'});
     });
-    renderApp('/discovery/candidates/'+candidate.id);await screen.findByRole('heading',{name:'Rever candidato'});
-    expect(screen.queryByRole('button',{name:'Guardar recurso'})).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button',{name:'Associar a '+resource.display_name}));
+    renderApp('/discovery/candidates/'+candidate.id);await screen.findByRole('heading',{name:'Review candidate'});
+    expect(screen.queryByRole('button',{name:'Save resource'})).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button',{name:'Link to '+resource.display_name}));
     await screen.findByRole('heading',{name:resource.display_name});expect(decision).toEqual({mode:'associate',resource_id:resource.id});
-    expect(screen.queryByRole('link',{name:'Editar'})).not.toBeInTheDocument();
+    expect(screen.queryByRole('link',{name:'Edit'})).not.toBeInTheDocument();
   });
   it('não oferece adição para candidato já decidido ou reader',async()=>{
     const mock=http(()=>json({...candidate,decision:{mode:'create',resource_id:resource.id,decided_at:'2026-11-08T12:00:00Z'}}),false);
     renderApp('/discovery/candidates/'+candidate.id);
-    expect(await screen.findByRole('link',{name:'Consultar recurso consolidado'})).toHaveAttribute('href','/inventory/'+resource.id);
-    expect(screen.queryByLabelText('Nome')).not.toBeInTheDocument();expect(mock.mock.calls.every(call=>call[1]?.method==='GET')).toBe(true);
+    expect(await screen.findByRole('link',{name:'View inventory resource'})).toHaveAttribute('href','/inventory/'+resource.id);
+    expect(screen.queryByLabelText('Name')).not.toBeInTheDocument();expect(mock.mock.calls.every(call=>call[1]?.method==='GET')).toBe(true);
   });
   it('não inicia rede sem configuração administrativa',async()=>{
     const mock=mockHttp(url=>url.pathname.endsWith('/auth/me')?json({user}):url.pathname.endsWith('/auth/csrf')?json({csrf_token:'test-csrf'}):json({enabled:false,policy:null}));
-    renderApp('/discovery');expect(await screen.findByRole('alert')).toHaveTextContent('redes autorizadas');
-    expect(screen.queryByRole('button',{name:'Iniciar descoberta'})).not.toBeInTheDocument();expect(mock.mock.calls.every(call=>call[1]?.method==='GET')).toBe(true);
+    renderApp('/discovery');expect(await screen.findByRole('alert')).toHaveTextContent('authorize networks');
+    expect(screen.queryByRole('button',{name:'Start Discovery'})).not.toBeInTheDocument();expect(mock.mock.calls.every(call=>call[1]?.method==='GET')).toBe(true);
   });
   it.each(['STARTING','BLOCKED'])('configurada mas %s não admite scans e conserva histórico',async(state)=>{
     const mock=mockHttp(url=>{
@@ -181,11 +181,11 @@ describe('Descoberta manual',()=>{
       return json({items:[job]});
     });
     renderApp('/discovery');
-    expect(await screen.findByRole('button',{name:'Iniciar descoberta'})).toBeDisabled();
-    expect(screen.getByLabelText('Rede IPv4 autorizada')).toBeDisabled();
-    expect(screen.getByRole('status')).toHaveTextContent(state==='STARTING'?'a inicializar':'bloqueada');
+    expect(await screen.findByRole('button',{name:'Start Discovery'})).toBeDisabled();
+    expect(screen.getByLabelText('Authorized IPv4 network')).toBeDisabled();
+    expect(screen.getByRole('status')).toHaveTextContent(state==='STARTING'?'Discovery starting':'Discovery blocked');
     expect(screen.getByRole('link',{name:job.target})).toHaveAttribute('href','/discovery/jobs/'+job.id);
-    await userEvent.click(screen.getByRole('button',{name:'Iniciar descoberta'}));
+    await userEvent.click(screen.getByRole('button',{name:'Start Discovery'}));
     expect(mock.mock.calls.every(call=>call[1]?.method==='GET')).toBe(true);
   });
   it('um backend anterior sem prontidão explícita é tratado de forma conservadora',async()=>{
@@ -195,8 +195,8 @@ describe('Descoberta manual',()=>{
       return url.pathname.endsWith('/discovery/config')?json({enabled:true,policy:config.policy}):json({items:[job]});
     });
     renderApp('/discovery');
-    expect(await screen.findByRole('button',{name:'Iniciar descoberta'})).toBeDisabled();
-    expect(screen.getByRole('status')).toHaveTextContent('bloqueada');
+    expect(await screen.findByRole('button',{name:'Start Discovery'})).toBeDisabled();
+    expect(screen.getByRole('status')).toHaveTextContent('Discovery blocked');
   });
   it('503 atualiza a prontidão por GET sem repetir o POST',async()=>{
     let blocked=false;let writes=0;
@@ -208,10 +208,10 @@ describe('Descoberta manual',()=>{
       return json({items:[]});
     });
     renderApp('/discovery');
-    await screen.findByLabelText('Rede IPv4 autorizada');
-    await userEvent.click(screen.getByRole('button',{name:'Iniciar descoberta'}));
-    await screen.findByText('É necessária recuperação administrativa antes de iniciar outra descoberta.');
-    expect(screen.getByRole('button',{name:'Iniciar descoberta'})).toBeDisabled();
+    await screen.findByLabelText('Authorized IPv4 network');
+    await userEvent.click(screen.getByRole('button',{name:'Start Discovery'}));
+    await screen.findByText('An administrator must recover the service before another Discovery run.');
+    expect(screen.getByRole('button',{name:'Start Discovery'})).toBeDisabled();
     expect(writes).toBe(1);
   });
 });

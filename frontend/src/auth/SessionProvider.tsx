@@ -29,7 +29,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const expire = useCallback(() => {
     sequence.current += 1;
-    setSession({ status: 'unauthenticated', user: null, error: 'A sessão terminou. Inicie sessão novamente.' });
+    setSession({ status: 'unauthenticated', user: null, error: 'Your session has ended. Sign in again.' });
   }, []);
 
   useEffect(() => {
@@ -99,6 +99,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
 export function useSession(): SessionContextValue {
   const context = useContext(SessionContext);
-  if (!context) throw new Error('SessionProvider em falta.');
+  if (!context) throw new Error('SessionProvider is missing.');
   return context;
 }

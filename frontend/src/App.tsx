@@ -30,7 +30,7 @@ export function App() {
         <Route path="/inventory/new" element={<ResourceCreatePage />} />
         <Route path="/inventory/:resourceId/edit" element={<ResourceEditPage />} />
         <Route path="/inventory/:resourceId" element={<ResourceDetailPage />} />
-        <Route path="*" element={<><h1>Página não encontrada</h1><p>Este endereço não está disponível.</p><Link to="/inventory">Voltar ao inventário</Link></>} />
+        <Route path="*" element={<><h1>Page not found</h1><p>This address is unavailable.</p><Link to="/inventory">Back to Inventory</Link></>} />
       </Route>
     </Route>
   </Routes>;

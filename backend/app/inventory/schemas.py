@@ -2,7 +2,10 @@
 
 import re
 from datetime import timezone
+from urllib.parse import urlsplit
 from uuid import UUID
+
+from app.inventory.images import IMAGE_ATTRIBUTE
 
 
 RESOURCE_TYPES = frozenset({
@@ -13,6 +16,7 @@ ADMINISTRATIVE_STATES = frozenset({"active", "maintenance", "disabled", "archive
 EDITABLE_STATES = ADMINISTRATIVE_STATES - {"archived"}
 
 DETAIL_FIELDS = ("notes", "manual_power", "ssh_alias")
+LINK_ATTRIBUTE = "_livenet_link"
 MANUAL_POWER = ("on", "off")
 SSH_ALIAS = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,252}")
 EDITABLE_FIELDS = {"resource_type", "display_name", "description", "administrative_state"}
@@ -25,7 +29,7 @@ class InventoryValidationError(ValueError):
 def validate_creation(payload):
     if not isinstance(payload, dict):
         raise InventoryValidationError("O corpo JSON deve ser um objeto.")
-    if set(payload) - (EDITABLE_FIELDS | {"attributes", *DETAIL_FIELDS}):
+    if set(payload) - (EDITABLE_FIELDS | {"attributes", "link", *DETAIL_FIELDS}):
         raise InventoryValidationError("O corpo contém campos não permitidos.")
     resource_type = payload.get("resource_type")
     if not isinstance(resource_type, str) or resource_type not in RESOURCE_TYPES:
@@ -50,7 +54,7 @@ def validate_creation(payload):
 
 
 def _validate_details(payload):
-    details = {}
+    details = {LINK_ATTRIBUTE: _validate_link(payload["link"])} if "link" in payload else {}
     for key in DETAIL_FIELDS:
         if key not in payload:
             continue
@@ -72,10 +76,31 @@ def _validate_details(payload):
     return details
 
 
+def _validate_link(value):
+    if value is None:
+        return None
+    if isinstance(value, str):
+        value = value.strip()
+        if not value:
+            return None
+        if len(value) <= 2048 and not re.search(r"[\s\x00-\x1f\x7f\\]", value):
+            try:
+                url = urlsplit(value)
+                if (url.scheme in ("http", "https") and url.hostname and url.username is None
+                        and not re.search(r'[%<>"^|]', url.netloc)
+                        and (not url.netloc.startswith("[") or re.fullmatch(r"\[[^]]+\](?::[0-9]*)?", url.netloc))):
+                    # Accessing port validates the numeric range.
+                    _ = url.port
+                    return value
+            except ValueError:
+                pass
+    raise InventoryValidationError("Enter a valid HTTP or HTTPS URL without credentials.")
+
+
 def validate_update(payload):
     required = EDITABLE_FIELDS | {"row_version"}
     if (not isinstance(payload, dict) or not required <= payload.keys()
-            or payload.keys() - (required | set(DETAIL_FIELDS))):
+            or payload.keys() - (required | {"link", *DETAIL_FIELDS})):
         raise InventoryValidationError("Indique os campos editáveis e a versão do registo.")
     version = payload["row_version"]
     if type(version) is not int or not 1 <= version < 2147483647:
@@ -127,12 +152,15 @@ def _timestamp(value):
 
 
 def serialize_resource(resource):
-    attributes = {key: value for key, value in resource.attributes.items() if key not in DETAIL_FIELDS}
+    attributes = {key: value for key, value in resource.attributes.items()
+                  if key not in {*DETAIL_FIELDS, LINK_ATTRIBUTE, IMAGE_ATTRIBUTE}}
     return {
         "id": str(resource.id), "resource_type": resource.resource_type,
         "display_name": resource.display_name, "description": resource.description,
         "administrative_state": resource.administrative_state,
-        "attributes": attributes, **{key: resource.attributes.get(key) for key in DETAIL_FIELDS}, "created_at": _timestamp(resource.created_at),
+        "attributes": attributes, **{key: resource.attributes.get(key) for key in DETAIL_FIELDS},
+        "link": resource.attributes.get(LINK_ATTRIBUTE), "has_image": bool(resource.attributes.get(IMAGE_ATTRIBUTE)),
+        "created_at": _timestamp(resource.created_at),
         "updated_at": _timestamp(resource.updated_at),
         "archived_at": _timestamp(resource.archived_at), "row_version": resource.row_version,
     }
