@@ -266,10 +266,12 @@ function InventoryTreeMap({ focused }: { focused?: Resource }) {
 function MapDetail({ selected, resource }: { selected: MapResource; resource?: Resource }) {
   const { session } = useSession();
   return <section className="surface detail-panel inventory-map-detail" aria-labelledby="map-selected">
-    <h2 id="map-selected" aria-live="polite">{selected.display_name}</h2>
+    <div className="resource-name-row inventory-map-heading">
+      {selected.has_image && <img className="resource-name-image" src={resourceImageUrl(selected.id)} alt={`Image of ${selected.display_name}`} />}
+      <h2 id="map-selected" aria-live="polite">{selected.display_name}</h2>
+    </div>
     <p><ResourceKind value={selected.resource_type} /></p>
     <Link className="resource-link" to={resourceUrl(selected)}>Open details for {selected.display_name}</Link>
-    {selected.has_image && <img className="resource-image" src={resourceImageUrl(selected.id)} alt={`Image of ${selected.display_name}`} />}
     <MapResourceActions key={selected.id} resourceId={selected.id} resource={resource} />
     {selected.resource_type === 'virtual_machine' &&
       <ResourceProxmoxSection key={'proxmox-' + selected.id} resourceId={selected.id} compact />}
