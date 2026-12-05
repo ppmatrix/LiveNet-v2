@@ -80,7 +80,7 @@ describe('Ligações à rede e disponibilidade na ficha',()=>{
     const ecengNode=lanBranch.getByRole('button',{name:'ecEng'});
     expect(await within(ecengNode).findByText('Available')).toHaveAttribute('data-tone','up');
     await userEvent.click(ecengNode);
-    await userEvent.click(screen.getByRole('link',{name:'Open details for ecEng'}));
+    await userEvent.click(screen.getByRole('link',{name:'View details'}));
     const ecengTitle=(await screen.findByRole('heading',{name:'ecEng',level:1})).closest('.resource-title')!;
     expect(await within(ecengTitle as HTMLElement).findByText('Available')).toHaveAttribute('data-tone','up');
   });

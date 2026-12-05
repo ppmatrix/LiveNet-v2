@@ -271,25 +271,29 @@ function MapDetail({ selected, resource }: { selected: MapResource; resource?: R
       <h2 id="map-selected" aria-live="polite">{selected.display_name}</h2>
     </div>
     <p><ResourceKind value={selected.resource_type} /></p>
-    <Link className="resource-link" to={resourceUrl(selected)}>Open details for {selected.display_name}</Link>
-    <MapResourceActions key={selected.id} resourceId={selected.id} resource={resource} />
+    <MapResourceActions key={selected.id} selected={selected} resource={resource} />
     {selected.resource_type === 'virtual_machine' &&
       <ResourceProxmoxSection key={'proxmox-' + selected.id} resourceId={selected.id} compact />}
     {session.user?.roles.includes('monitoring_reader') && <MapAvailability key={'checks-' + selected.id} resource={selected} />}
   </section>;
 }
 
-function MapResourceActions({ resourceId, resource }: { resourceId: string; resource?: Resource }) {
+function MapResourceActions({ selected, resource }: { selected: MapResource; resource?: Resource }) {
+  const resourceId = selected.id;
   const load = useCallback((signal: AbortSignal) =>
     resource ? Promise.resolve(resource) : getResource(resourceId, signal), [resourceId, resource]);
   const { result } = useRemote(load);
-  if (result.status !== 'success' || result.data.id !== resourceId) return null;
-  const { link, ssh_alias: alias } = result.data;
+  const details = result.status === 'success' && result.data.id === resourceId ? result.data : undefined;
   return <>
-    {link && <p><a className="resource-link" href={link} target="_blank" rel="noopener noreferrer">Open link</a></p>}
-    {alias && <div className="inventory-map-ssh">
+    <div className="page-actions inventory-map-actions">
+      <Link className="button" to={resourceUrl(selected)}>View details</Link>
+      {details?.link && <a className="button button-secondary" href={details.link} target="_blank" rel="noopener noreferrer">
+        Open link <span aria-hidden="true">↗</span>
+      </a>}
+    </div>
+    {details?.ssh_alias && <div className="inventory-map-ssh">
       <h3>SSH</h3>
-      <ResourceSshActions alias={alias} />
+      <ResourceSshActions alias={details.ssh_alias} />
     </div>}
   </>;
 }

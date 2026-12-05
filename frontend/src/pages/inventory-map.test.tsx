@@ -123,7 +123,7 @@ describe('Mapa do Inventário', () => {
     await keyboard.keyboard(' ');
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(within(graph).queryByRole('button', { name: /^ecEng/ })).not.toBeInTheDocument();
-    expect(within(detail).getByRole('link', { name: 'Open details for ecEng' })).toBeVisible();
+    expect(within(detail).getByRole('link', { name: 'View details' })).toBeVisible();
     await keyboard.keyboard('{Enter}');
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     await keyboard.tab();
@@ -132,7 +132,7 @@ describe('Mapa do Inventário', () => {
     await keyboard.keyboard('{Enter}');
     expect(hostButton).toHaveAttribute('aria-pressed', 'true');
     expect(screen.queryByRole('heading', { name: 'Availability' })).not.toBeInTheDocument();
-    await keyboard.click(screen.getByRole('link', { name: 'Open details for Alojador de teste' }));
+    await keyboard.click(screen.getByRole('link', { name: 'View details' }));
     expect(await screen.findByRole('heading', { name: host.display_name, level: 1 })).toBeVisible();
     expect(http.mock.calls.some(([url]) => String(url).includes('/monitoring/'))).toBe(false);
   });
@@ -191,7 +191,7 @@ describe('Mapa do Inventário', () => {
     renderApp(focusedEceng);
     expect(await screen.findByText('Could not load relationships.')).toBeVisible();
     expect(screen.queryByText('No relationships on the map.')).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Open details for ecEng' })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'View details' })).toBeVisible();
   });
 
   it('apresenta uma visão geral vazia quando não há relações visíveis', async () => {
@@ -205,7 +205,7 @@ describe('Mapa do Inventário', () => {
     renderApp('/inventory');
     await userEvent.click(await screen.findByRole('link', { name: 'Map' }));
     await userEvent.click(await screen.findByRole('button', { name: /cloudflare/ }));
-    expect(screen.getByRole('link', { name: 'Open details for cloudflare' }))
+    expect(screen.getByRole('link', { name: 'View details' }))
       .toHaveAttribute('href', '/inventory/' + cloudflare.id);
     expect(screen.getByRole('button', { name: /^pve01/ })).toBeVisible();
     await userEvent.click(screen.getByRole('button', { name: /^eceng-final/ }));
@@ -242,7 +242,7 @@ describe('Mapa do Inventário', () => {
     ] as const) {
       const currentGraph = await screen.findByRole('region', { name: 'Inventory relationships' });
       await userEvent.click(await within(currentGraph).findByRole('button', { name: new RegExp('^' + label.replace(/^\^/, '')) }));
-      const link = screen.getByRole('link', { name: 'Open details for ' + target.display_name });
+      const link = screen.getByRole('link', { name: 'View details' });
       expect(link).toHaveAttribute('href', '/inventory/' + target.id);
       if (target === vm) expect(await screen.findByText('Running')).toBeVisible();
       await userEvent.click(link);
@@ -285,12 +285,12 @@ describe('Mapa do Inventário', () => {
     expect(within(hosted).getByText('Hosted')).toBeVisible();
 
     await userEvent.click(within(lan).getByRole('button', { name: /^PC Windows/ }));
-    expect(screen.getByRole('link', { name: 'Open details for PC Windows' }))
+    expect(screen.getByRole('link', { name: 'View details' }))
       .toHaveAttribute('href', '/inventory/' + windows.id);
     expect(within(lan).queryByRole('button', { name: /^progbox/ })).not.toBeInTheDocument();
     await userEvent.click(within(graph).getByText('Resources without relationships'));
     await userEvent.click(within(graph).getByRole('button', { name: /^progbox/ }));
-    expect(screen.getByRole('link', { name: 'Open details for progbox' }))
+    expect(screen.getByRole('link', { name: 'View details' }))
       .toHaveAttribute('href', '/inventory/' + progbox.id);
   });
 
@@ -359,7 +359,7 @@ describe('Mapa do Inventário', () => {
     expect(request?.[1]?.signal?.aborted).toBe(true);
     await act(async () => finishProgbox(json({ ...progbox, ssh_alias: 'progbox' })));
     const panel = screen.getByRole('region', { name: 'PC Windows' });
-    expect(within(panel).getByRole('link', { name: 'Open details for PC Windows' })).toBeVisible();
+    expect(within(panel).getByRole('link', { name: 'View details' })).toBeVisible();
     expect(within(panel).queryByRole('button', { name: 'Copy command' })).not.toBeInTheDocument();
     expect(within(panel).queryByRole('link', { name: 'Open SSH' })).not.toBeInTheDocument();
   });
