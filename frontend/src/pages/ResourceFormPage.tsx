@@ -33,7 +33,7 @@ export function ResourceForm({ resource, candidateSave, onPendingChange }: { res
     setPreviewUrl(url);
     return () => URL.revokeObjectURL(url);
   }, [image]);
-  const imageUrl = image === undefined && resource?.has_image ? resourceImageUrl(resource.id) : previewUrl;
+  const imageUrl = image ? previewUrl : image === undefined && resource?.has_image ? resourceImageUrl(resource.id) : undefined;
   const [aliasError, setAliasError] = useState(false);
   const [state, setState] = useState(resource?.administrative_state || 'active');
   const [pending, setPending] = useState(false);
@@ -85,8 +85,11 @@ export function ResourceForm({ resource, candidateSave, onPendingChange }: { res
         <fieldset disabled={pending}>
           <legend className="sr-only">Resource details</legend>
           <div><label htmlFor="resource-name">Name</label>
-            <input id="resource-name" value={name} onChange={event => setName(event.target.value)} required maxLength={255}
-              aria-invalid={nameError} aria-describedby={nameError ? 'resource-name-error' : undefined} />
+            <div className="resource-name-row">
+              {imageUrl && <img className="resource-name-image" src={imageUrl} alt="Resource image preview" />}
+              <input id="resource-name" value={name} onChange={event => setName(event.target.value)} required maxLength={255}
+                aria-invalid={nameError} aria-describedby={nameError ? 'resource-name-error' : undefined} />
+            </div>
             {nameError && <p className="field-error" id="resource-name-error" role="alert">Enter a name between 1 and 255 characters.</p>}</div>
           <div><label htmlFor="resource-form-type">Resource type</label>
             <select id="resource-form-type" value={type} onChange={event => setType(event.target.value)} required>
@@ -117,7 +120,6 @@ export function ResourceForm({ resource, candidateSave, onPendingChange }: { res
               {linkError && <p className="field-error" id="resource-link-error" role="alert">Enter a valid HTTP or HTTPS URL without credentials.</p>}
             </div>
             <div><label htmlFor="resource-image">Image</label>
-              {imageUrl && <img className="resource-image" src={imageUrl} alt="Resource image preview" />}
               <input id="resource-image" ref={imageInput} type="file" hidden accept="image/jpeg,image/png,image/webp"
                 aria-describedby="resource-image-help" onChange={event => {
                   const file = event.target.files?.[0];

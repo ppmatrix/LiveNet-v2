@@ -50,7 +50,10 @@ function ResourceDetailView({resourceId}:{resourceId:string}) {
   return <>
     <Link className="back-link" to="/inventory">← Back to Inventory</Link>
     <div className="page-heading"><div><p className="eyebrow">RESOURCE DETAILS</p><div className="resource-title">
-      <h1>{resource?.display_name || 'Resource'}</h1>
+      <div className="resource-name-row">
+        {resource?.has_image && <img className="resource-name-image" src={resourceImageUrl(resource.id)} alt={`Image of ${resource.display_name}`} />}
+        <h1>{resource?.display_name || 'Resource'}</h1>
+      </div>
       {resource && session.user?.roles.includes('monitoring_reader') &&
         <ResourceHeaderAvailability resourceId={resource.id} />}
     </div>
@@ -63,7 +66,6 @@ function ResourceDetailView({resourceId}:{resourceId:string}) {
       retry={result.error instanceof ApiError && [403, 404].includes(result.error.status) ? undefined : retry} />}
     {resource && <div className="detail-grid">
       <section className="surface detail-panel"><h2>General information</h2>
-        {resource.has_image && <img className="resource-image" src={resourceImageUrl(resource.id)} alt={`Image of ${resource.display_name}`} />}
         {resource.link && <p><a className="resource-link" href={resource.link} target="_blank" rel="noopener noreferrer">Open link</a></p>}
         <dl>
         <div><dt>Identifier</dt><dd className="identifier">{resource.id}</dd></div>
