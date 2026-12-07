@@ -1,9 +1,11 @@
 """STAGING scope installation on disposable PostgreSQL; firewall plan only."""
 import json
+from types import SimpleNamespace
 import pytest
 from sqlalchemy.exc import DBAPIError
 from uuid import uuid4
 
+from installation import Refused, staging
 from installation.config import Settings
 from installation.discovery_portal import install_discovery_portal
 from installation.monitoring_portal import install_monitoring_portal
@@ -14,7 +16,7 @@ from test_monitoring_storage import enable, pg, sql, store
 from test_security_rbac import migrated, migrated_policy
 
 
-def test_staging_scope_preserves_discovery_and_uses_exact_pairs(migrated_policy, store, pilot_profile):
+def test_staging_scope_preserves_discovery_and_uses_exact_pairs(migrated_policy, store, pilot_profile, monkeypatch):
     settings = Settings(store.pg.settings.values | {"environment":"STAGING"})
     legacy = {"staging":{"networks":["10.10.77.160/32"],"ports":[443]}}
     discovery = {"staging":{"network_namespace":"staging","network_ports":{"10.10.77.0/24":[22,443]}}}
@@ -66,3 +68,66 @@ def test_staging_scope_preserves_discovery_and_uses_exact_pairs(migrated_policy,
     assert "ip daddr 10.10.77.160 tcp dport 443 " in reference
     assert "ip daddr 127.0.0.1 tcp dport 5432 " in reference
     assert reference.count("counter accept") == 3 and "counter drop" in reference
+
+    # Simulate the installed worker table while exercising the real SQL transaction.
+    database = {'host': '127.0.0.1', 'port': 5432}
+    args = SimpleNamespace(allow=["10.10.77.0/24=22", "10.10.77.160/32=443", "10.10.77.225/32=8503"],
+                           targets_file='unused', worker_user='unused')
+    candidate = parse_scope(args.allow)
+    expected = egress_reference(997, database, targets, candidate)
+    binding = SimpleNamespace(mode='controlled', namespace='staging')
+    firewall = reference
+    transactions = []
+
+    def nft(*command, source=None):
+        nonlocal firewall
+        if source is None:
+            return firewall
+        assert source == f'delete table inet {staging.EGRESS}\n{expected}\n'
+        transactions.append(command[0])
+        if command[0] == '-f':
+            firewall = expected
+
+    def current_scope():
+        with store.pg.admin.connect() as c:
+            return sql(c, "SELECT policy->'$monitoring_scope'->'staging' FROM network_control.control").scalar_one()
+
+    monkeypatch.setattr(staging, 'egress_reference',
+                        lambda uid, config, targets, scope=None: egress_reference(uid, database, targets, scope))
+    monkeypatch.setattr(staging, 'load_targets', lambda _: targets)
+    monkeypatch.setattr(staging.pwd, 'getpwnam', lambda _: SimpleNamespace(pw_uid=997))
+    monkeypatch.setattr(staging.subprocess, 'run', lambda *a, **k: SimpleNamespace(
+        stdout='MainPID=0\nControlPID=0\nActiveState=inactive\n'))
+    monkeypatch.setattr(staging, 'nft', nft)
+
+    firewall = 'unexpected table'
+    with pytest.raises(Refused, match='STAGING_MONITORING_EGRESS_DIVERGED'):
+        staging.configure_monitoring_scope(settings, binding, args)
+    assert current_scope() == scope
+    assert transactions == []
+
+    def interrupted(*args):
+        raise RuntimeError('interrupted after firewall update')
+
+    firewall = reference
+    monkeypatch.setattr(staging, 'check_egress', interrupted)
+    with pytest.raises(RuntimeError, match='interrupted'):
+        staging.configure_monitoring_scope(settings, binding, args)
+    assert current_scope() == scope and firewall == expected
+    assert transactions == ['--check', '-f']
+
+    def check_egress(table, name):
+        assert name == staging.EGRESS and table == firewall
+
+    monkeypatch.setattr(staging, 'check_egress', check_egress)
+    staging.configure_monitoring_scope(settings, binding, args)
+    assert transactions == ['--check', '-f']
+    assert current_scope() == candidate
+    assert 'ip daddr 10.10.77.225 tcp dport 8503 ' in firewall
+    with store.pg.admin.connect() as c:
+        assert sql(c, """SELECT network_control._monitoring_allowed('staging','10.10.77.225',8503),
+            network_control._monitoring_allowed('staging','10.10.77.226',8503),
+            network_control._monitoring_allowed('staging','10.10.77.160',443),
+            network_control._monitoring_allowed('staging','10.10.77.99',22)""").one() == (
+            True, False, True, True
+        )

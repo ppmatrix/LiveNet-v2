@@ -805,11 +805,14 @@ nft -s list table inet livenet_monitoring_staging_egress
 SH
 ```
 
+Cada execução recebe a lista completa de pares `--allow` do namespace.
+Para acrescentar um par, incluir também todos os pares atualmente autorizados.
+
 O instalador exige o worker parado, ausência de trabalhos ativos e
 reservas pendentes ou incertas, o perfil de Descoberta já confirmado
-e a fronteira conhecida. Valida a transação nftables antes de guardar
-os pares de Monitoring no PostgreSQL. Substitui atomicamente apenas a
-tabela de saída dedicada e confirma-a no kernel. Preserva o check
+e a fronteira conhecida. Compara a tabela de saída com o âmbito atualmente persistido ou com o
+candidato. Valida e aplica a alteração nftables apenas à tabela dedicada.
+Confirma-a no kernel antes de confirmar a transação PostgreSQL. Preserva o check
 legado, a porta local de PostgreSQL, as autorizações por check e toda
 a política de Descoberta. Não executar o antigo `enable-network`
 para esta alteração, pois esse comando inicializa toda a política.

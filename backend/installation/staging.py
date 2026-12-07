@@ -248,18 +248,23 @@ def configure_monitoring_scope(settings, binding, args):
     scope = parse_scope(args.allow)
     database = settings.values['database']
     uid = pwd.getpwnam(args.worker_user).pw_uid
-    baseline = egress_reference(uid,database,targets)
-    expected = egress_reference(uid,database,targets,scope)
-    actual = nft('-s','list','table','inet',EGRESS).strip()
-    require(actual in (baseline,expected),'STAGING_MONITORING_EGRESS_DIVERGED')
-    transaction = f'delete table inet {EGRESS}\n{expected}\n'
-    if actual != expected:
-        nft('--check','-f','-',source=transaction)
-    result = install_scope(settings,binding.namespace,scope,targets)
-    if actual != expected:
-        require(nft('-s','list','table','inet',EGRESS).strip()==baseline,'STAGING_MONITORING_EGRESS_DIVERGED')
-        nft('-f','-',source=transaction)
-    check_egress(expected,EGRESS)
+    expected = egress_reference(uid, database, targets, scope)
+
+    def reconcile_egress(current_scope):
+        baseline = egress_reference(uid, database, targets, current_scope)
+        actual = nft('-s', 'list', 'table', 'inet', EGRESS).strip()
+        require(actual in (baseline, expected), 'STAGING_MONITORING_EGRESS_DIVERGED')
+        if actual != expected:
+            transaction = f'delete table inet {EGRESS}\n{expected}\n'
+            nft('--check', '-f', '-', source=transaction)
+            require(nft('-s', 'list', 'table', 'inet', EGRESS).strip() == actual,
+                    'STAGING_MONITORING_EGRESS_DIVERGED')
+            nft('-f', '-', source=transaction)
+        check_egress(expected, EGRESS)
+
+    # Reconcile the worker's firewall before committing the controller scope.
+    # After an interrupted commit, the same request can adopt the candidate table.
+    result = install_scope(settings, binding.namespace, scope, targets, reconcile_egress=reconcile_egress)
     print(json.dumps(result),flush=True)
 
 

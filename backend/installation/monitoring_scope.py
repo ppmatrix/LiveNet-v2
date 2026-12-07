@@ -61,7 +61,7 @@ def replacements():
  'monitoring_scope',(SELECT policy->'$monitoring_scope'->p_namespace FROM network_control.control WHERE id=1)""")
 
 
-def install_scope(settings, namespace, scope, targets):
+def install_scope(settings, namespace, scope, targets, *, reconcile_egress=None):
     require(settings.values["environment"]=="STAGING" and namespace=="staging","STAGING_MONITORING_SCOPE_INSTANCE")
     require(not Journal(settings).marker.exists(),"RECONCILE_PREVIOUS_OPERATION_FIRST")
     require(all(ns==namespace and scope_allows(scope,ip,port) for ns,ip,port in targets.values()),
@@ -95,7 +95,13 @@ def install_scope(settings, namespace, scope, targets):
             if not new.startswith("CREATE OR REPLACE"):
                 new = new.replace("CREATE FUNCTION","CREATE OR REPLACE FUNCTION",1)
             connection.connection.driver_connection.execute(new)
+        if reconcile_egress is not None:
+            current_scope = connection.execute(text("""
+                SELECT policy->'$monitoring_scope'->:ns FROM network_control.control WHERE id=1 FOR UPDATE
+            """), {'ns': namespace}).scalar_one()
         connection.execute(text("""UPDATE network_control.control SET policy=jsonb_set(policy,ARRAY['$monitoring_scope'],
             COALESCE(policy->'$monitoring_scope','{}'::jsonb)||jsonb_build_object(CAST(:ns AS text),CAST(:scope AS jsonb))) WHERE id=1"""),
             {'ns':namespace,'scope':json.dumps(scope)})
+        if reconcile_egress is not None:
+            reconcile_egress(current_scope)
     return {"state":"CONFIRMED","namespace":namespace,"network_ports":scope}
