@@ -23,12 +23,12 @@ export function InventoryMapPage() {
   const resourceId = params.get('resource');
   const canRead = session.user?.roles.some(role => role === 'inventory_reader' || role === 'inventory_editor');
   return <>
-    <Link className="back-link" to="/inventory">← Back to Inventory</Link>
     <div className="page-heading"><div><h1>Inventory Map</h1>
       <p className="muted">Resource networks, cluster membership, and hosting.</p></div>
-      {canRead && resourceId && <div className="page-actions">
-        <Link className="button button-secondary" to="/inventory/map">View full map</Link>
-      </div>}
+      <div className="page-actions">
+        <Link className="button button-secondary" to="/inventory">Inventory</Link>
+        {canRead && resourceId && <Link className="button button-secondary" to="/inventory/map">View full map</Link>}
+      </div>
     </div>
     {!canRead && <ErrorNotice message="You do not have permission to view Inventory." />}
     {canRead && (resourceId ? <FocusedMap key={resourceId} resourceId={resourceId} /> : <InventoryTreeMap />)}

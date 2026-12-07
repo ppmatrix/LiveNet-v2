@@ -14,7 +14,7 @@ export function AppLayout() {
       <div className="brand"><span className="brand-mark" aria-hidden="true">L</span>LiveNet<span className="version">v2</span></div>
       <p className="nav-label">WORKSPACE</p>
       <nav aria-label="Main navigation">
-        <NavLink to="/inventory"><span aria-hidden="true">▦</span> Inventory</NavLink>
+        <NavLink to="/inventory/map"><span aria-hidden="true">▦</span> Map</NavLink>
         <NavLink to="/discovery"><span aria-hidden="true">⌕</span> Discovery</NavLink>
         <NavLink to="/monitoring">Monitoring</NavLink>
         <NavLink to="/alerts">Alerts and Events</NavLink>

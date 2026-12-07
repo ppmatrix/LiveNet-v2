@@ -223,7 +223,8 @@ describe('Mapa do Inventário', () => {
   it('abre os dois ramos pelo Inventário e permite regressar de um mapa focado', async () => {
     setup({ readCheck: { ...check, ipv4: '10.10.77.160' } });
     renderApp('/inventory');
-    await userEvent.click(await screen.findByRole('link', { name: 'Map' }));
+    await screen.findByRole('heading', { name: 'Inventory' });
+    await userEvent.click(within(screen.getByRole('main')).getByRole('link', { name: 'Map' }));
     await userEvent.click(await screen.findByRole('button', { name: /cloudflare/ }));
     expect(screen.getByRole('link', { name: 'View details' }))
       .toHaveAttribute('href', '/inventory/' + cloudflare.id);
@@ -234,6 +235,24 @@ describe('Mapa do Inventário', () => {
     await userEvent.click(screen.getByRole('button', { name: /^ecEng/ }));
     expect(await screen.findByText('TCP 10.10.77.160:443')).toBeVisible();
     expect(screen.getByRole('button', { name: /^pve02/ })).toBeVisible();
+  });
+
+  it('mantém os ramos ao alternar entre o Mapa e a lista', async () => {
+    setup({ canMonitor: false });
+    renderApp('/');
+    await screen.findByRole('heading', { name: 'Inventory Map' });
+    const main = within(screen.getByRole('main'));
+    const sidebar = within(screen.getByRole('navigation', { name: 'Main navigation' }));
+    const navigation = sidebar.getByRole('link', { name: 'Map' });
+    const actor = userEvent.setup();
+    await actor.click(await main.findByRole('button', { name: 'Collapse pve01' }));
+    expect(navigation).toHaveAttribute('aria-current', 'page');
+    await actor.click(main.getByRole('link', { name: 'Inventory' }));
+    await main.findByRole('heading', { name: 'Inventory' });
+    await actor.click(main.getByRole('link', { name: 'Map' }));
+    expect(await main.findByRole('button', { name: 'Expand pve01' })).toBeVisible();
+    expect(main.queryByRole('button', { name: 'cloudflare' })).not.toBeInTheDocument();
+    expect(main.getByRole('button', { name: 'eceng-final' })).toBeVisible();
   });
 
   it('seleciona cloudflare por ligação direta e regressa ao mapa completo', async () => {
@@ -275,7 +294,7 @@ describe('Mapa do Inventário', () => {
       }
       if (target !== eceng) {
         await userEvent.click(screen.getByRole('link', { name: /back to Inventory/i }));
-        await userEvent.click(screen.getByRole('link', { name: 'Map' }));
+        await userEvent.click(within(screen.getByRole('main')).getByRole('link', { name: 'Map' }));
         if (target === vm) await userEvent.click(await screen.findByRole('button', { name: 'Expand eceng-final' }));
       }
     }
@@ -333,7 +352,7 @@ describe('Mapa do Inventário', () => {
       await interaction.click(screen.getByRole('checkbox', { name: 'I have installed the launcher on this computer.' }));
       await interaction.click(screen.getByRole('link', { name: /back to Inventory/i }));
       http.mockClear();
-      await interaction.click(screen.getByRole('link', { name: 'Map' }));
+      await interaction.click(within(screen.getByRole('main')).getByRole('link', { name: 'Map' }));
       const graph = await screen.findByRole('region', { name: 'Inventory relationships' });
       const detailRequests = () => http.mock.calls.map(([url]) => new URL(String(url)).pathname)
         .filter(path => path.startsWith(inventory + '/') && !path.slice(inventory.length + 1).includes('/'));

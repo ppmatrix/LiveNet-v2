@@ -68,7 +68,7 @@ describe('Ligações à rede e disponibilidade na ficha',()=>{
     const title=(await screen.findByRole('heading',{name:'TensorCore',level:1})).closest('.resource-title')!;
     expect(await within(title as HTMLElement).findByText('No checks configured.')).toHaveAttribute('data-tone','neutral');
     await userEvent.click(screen.getByRole('link',{name:/Back to Inventory/}));
-    await userEvent.click(screen.getByRole('link',{name:'Map'}));
+    await userEvent.click(within(screen.getByRole('main')).getByRole('link',{name:'Map'}));
     const lanBranch=within(await screen.findByRole('list',{name:'Relationships for ppmatrix'}));
     const node=lanBranch.getByRole('button',{name:'TensorCore'});
     const clusterNode=lanBranch.getByRole('button',{name:'Proxmox'});

@@ -1,18 +1,18 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { failure, json, mockHttp, page, user } from '../test/http';
+import { emptyDiscoveryHistory, failure, json, mockHttp, page, resource, user } from '../test/http';
 import { renderApp } from '../test/renderApp';
 
 describe('sessão e navegação protegida', () => {
-  it('recupera a sessão através de me antes de consultar inventário', async () => {
+  it('recupera a sessão antes de abrir o Mapa a partir da raiz', async () => {
     const fetchMock = mockHttp();
-    renderApp();
+    renderApp('/');
     expect(screen.getByRole('status')).toHaveTextContent('Checking session');
-    await screen.findByRole('heading', { name: 'Inventory' });
+    await screen.findByRole('heading', { name: 'No resources on the map' });
     expect(screen.getByText(user.login)).toBeInTheDocument();
     expect(fetchMock.mock.calls.slice(0, 3).map(([url]) => new URL(String(url)).pathname))
-      .toEqual(['/api/v1/auth/me', '/api/v1/auth/csrf', '/api/v1/inventory/resources']);
+      .toEqual(['/api/v1/auth/me', '/api/v1/auth/csrf', '/api/v1/inventory/map']);
   });
 
   it('redireciona um visitante sem sessão e não consulta inventário', async () => {
@@ -35,17 +35,41 @@ describe('sessão e navegação protegida', () => {
         loggedIn = true;
         return json({ user });
       }
-      return json(page());
+      if (url.pathname.endsWith('/inventory/map')) return json({ resources: [], edges: [] });
+      throw new Error('Unexpected request: ' + url.pathname);
     });
     renderApp('/login');
     const actor = userEvent.setup();
     await actor.type(await screen.findByLabelText('Username'), 'operador');
     await actor.type(screen.getByLabelText('Password'), 'test-password');
     await actor.click(screen.getByRole('button', { name: 'Sign in' }));
-    await screen.findByRole('heading', { name: 'Inventory' });
+    await screen.findByRole('heading', { name: 'No resources on the map' });
     expect(events).toEqual(['/api/v1/auth/me', '/api/v1/auth/csrf', '/api/v1/auth/login',
-      '/api/v1/auth/me', '/api/v1/auth/csrf', '/api/v1/inventory/resources']);
+      '/api/v1/auth/me', '/api/v1/auth/csrf', '/api/v1/inventory/map']);
     expect(fetchMock.mock.calls.every(([, options]) => options?.credentials === 'include')).toBe(true);
+  });
+
+  it('retoma uma ficha pedida diretamente após o login', async () => {
+    let loggedIn = false;
+    const fetchMock = mockHttp(url => {
+      if (url.pathname.endsWith('/auth/me')) return loggedIn ? json({ user }) : failure(401, 'unauthenticated');
+      if (url.pathname.endsWith('/auth/csrf')) return json({ csrf_token: 'test-csrf' });
+      if (url.pathname.endsWith('/auth/login')) {
+        loggedIn = true;
+        return json({ user });
+      }
+      if (url.pathname.endsWith('/inventory/resources/' + resource.id)) return json(resource);
+      if (url.pathname.endsWith('/history')) return emptyDiscoveryHistory(url);
+      if (url.pathname.endsWith('/networks') || url.pathname.endsWith('/identifiers')) return json(page([]));
+      return failure(404, 'not_found');
+    });
+    renderApp('/inventory/' + resource.id);
+    const actor = userEvent.setup();
+    await actor.type(await screen.findByLabelText('Username'), 'operador');
+    await actor.type(screen.getByLabelText('Password'), 'test-password');
+    await actor.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByRole('heading', { name: resource.display_name, level: 1 })).toBeVisible();
+    expect(fetchMock.mock.calls.some(([url]) => new URL(String(url)).pathname === '/api/v1/inventory/map')).toBe(false);
   });
 
   it('não aceita o resultado de login se me não confirmar a sessão', async () => {

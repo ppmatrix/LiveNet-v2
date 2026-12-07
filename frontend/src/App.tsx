@@ -17,7 +17,7 @@ export function App() {
     <Route path="/login" element={<LoginPage />} />
     <Route element={<RequireSession />}>
       <Route element={<AppLayout />}>
-        <Route index element={<Navigate to="/inventory" replace />} />
+        <Route index element={<Navigate to="/inventory/map" replace />} />
         <Route path="/discovery" element={<DiscoveryPage />} />
         <Route path="/discovery/jobs/:jobId" element={<DiscoveryJobPage />} />
         <Route path="/discovery/candidates/:candidateId" element={<DiscoveryCandidatePage />} />

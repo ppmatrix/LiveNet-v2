@@ -11,7 +11,7 @@ export function RequireSession() {
     <ErrorNotice message={session.error || 'Service unavailable.'} retry={retry} />
   </main>;
   if (session.status === 'unauthenticated') {
-    return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
+    return <Navigate to="/login" replace state={{ from: location.pathname + location.search + location.hash }} />;
   }
   return <Outlet />;
 }
