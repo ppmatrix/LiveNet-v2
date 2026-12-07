@@ -7,9 +7,9 @@ GET /resources accepts page (default 1), per_page (default 50, maximum 100),
 resource_type, administrative_state and an exact name filter. It returns items/total/page/per_page.
 GET /resources/<id> hides nonexistent and unauthorized rows behind the same 404.
 POST /resources returns the resource and Location after resource + audit commit.
-PATCH /resources/<id> accepts the editable fields and row_version in JSON or
-a multipart image update with the same fields. A stale version returns 409.
-Archive/unarchive is excluded. Editing requires a SQL scope.
+PATCH /resources/<id> accepts editable fields and row_version, plus optional
+hosted_on for services, in JSON or with a multipart image update. A stale
+version returns 409. Archive/unarchive is excluded. Editing requires a SQL scope.
 Input errors use 400/415, missing identity 401, denied permission 403, and internal
 failures a sanitized 500. No mutation retry or idempotent POST is implemented;
 a lost commit response requires reconciliation, not blind client repetition.
@@ -27,7 +27,7 @@ from werkzeug.exceptions import HTTPException
 from app.core.database import create_database_engine, create_session_factory
 from app.security.errors import SecurityError
 from app.inventory.access import DenyInventoryAccess, InventoryIdentity
-from app.inventory import network_links, service
+from app.inventory import hosting, network_links, service
 from app.inventory.images import IMAGE_ATTRIBUTE, MAX_UPLOAD_BYTES, InvalidImage, encode_image
 from app.inventory.models import Resource
 from app.inventory.schemas import (
@@ -48,6 +48,21 @@ def handle_version_conflict(error):
 @inventory_bp.errorhandler(service.ArchivedResource)
 def handle_archived_resource(error):
     return _error(409, "resource_archived", "Não é permitida a edição de recursos arquivados.")
+
+
+@inventory_bp.errorhandler(hosting.HostingConflict)
+def handle_hosting_conflict(error):
+    return _error(409, "hosting_conflict", "O alojamento atual não pode ser alterado neste formulário.")
+
+
+@inventory_bp.errorhandler(hosting.HostingCycle)
+def handle_hosting_cycle(error):
+    return _error(400, "hosting_cycle", "Este alojamento criaria um ciclo no Inventário.")
+
+
+@inventory_bp.errorhandler(hosting.InvalidHost)
+def handle_invalid_host(error):
+    return _error(400, "invalid_host", "Selecione um host físico ou uma VM ativos e visíveis.")
 
 
 class InventoryDependencies:
@@ -128,6 +143,15 @@ def _read_scope(dependencies, identity):
     return scope
 
 
+def _update_scope(dependencies, identity):
+    scope = dependencies.access.update_scope(identity)
+    if scope is None:
+        raise InventoryHTTPError(403, "forbidden", "Operação não permitida.")
+    if not isinstance(scope, ColumnElement):
+        raise RuntimeError("Invalid edit scope integration")
+    return scope
+
+
 @inventory_bp.get("/resources")
 def list_resources():
     dependencies, identity = _caller()
@@ -185,11 +209,7 @@ def resource_networks(resource_id):
     read_scope = _read_scope(dependencies, identity)
     rid = validate_resource_id(resource_id)
     if request.method == 'PUT':
-        write_scope = dependencies.access.update_scope(identity)
-        if write_scope is None:
-            raise InventoryHTTPError(403, "forbidden", "Operação não permitida.")
-        if not isinstance(write_scope, ColumnElement):
-            raise RuntimeError("Invalid edit scope integration")
+        write_scope = _update_scope(dependencies, identity)
         if not request.is_json:
             raise InventoryHTTPError(415, "unsupported_media_type", "É necessário application/json.")
         request.max_content_length = 4096
@@ -224,6 +244,23 @@ def list_resource_hosts(resource_id):
                 raise InventoryHTTPError(404, "not_found", "Recurso não encontrado.")
             items = [serialize_resource(host) for host in service.list_hosts(session, scope, identifier)]
     return jsonify(items=items)
+
+
+@inventory_bp.get("/resources/<resource_id>/hosting")
+def get_hosting_options(resource_id):
+    dependencies, identity = _caller()
+    scope = _read_scope(dependencies, identity)
+    edit_scope = _update_scope(dependencies, identity)
+    identifier = validate_resource_id(resource_id)
+    with dependencies.open_session() as session, session.begin():
+        resource = service.get_resource(session, and_(scope, edit_scope, Resource.resource_type == "service"), identifier)
+        if resource is None:
+            raise InventoryHTTPError(404, "not_found", "Recurso não encontrado.")
+        if resource.archived_at is not None or resource.administrative_state == "archived":
+            raise service.ArchivedResource()
+        current, options, editable = hosting.hosting_options(session, scope, identifier)
+        return jsonify(current=[serialize_resource(host) for host in current],
+                       options=[serialize_resource(host) for host in options], editable=editable)
 
 
 @inventory_bp.get("/resources/<resource_id>/proxmox")
@@ -387,11 +424,7 @@ def create_resource():
 @inventory_bp.patch("/resources/<resource_id>")
 def update_resource(resource_id):
     dependencies, identity = _caller()
-    scope = dependencies.access.update_scope(identity)
-    if scope is None:
-        raise InventoryHTTPError(403, "forbidden", "Operação não permitida.")
-    if not isinstance(scope, ColumnElement):
-        raise RuntimeError("Invalid edit scope integration")
+    scope = _update_scope(dependencies, identity)
     identifier = validate_resource_id(resource_id)
     if request.mimetype == "multipart/form-data":
         scope = and_(scope, _read_scope(dependencies, identity))
@@ -400,11 +433,19 @@ def update_resource(resource_id):
         data = validate_update(request.get_json())
     else:
         raise InventoryHTTPError(415, "unsupported_media_type", "Expected JSON or multipart form data.")
+    edit_hosting = "hosted_on" in data
+    if edit_hosting:
+        read_scope = _read_scope(dependencies, identity)
+        scope = and_(scope, read_scope, Resource.resource_type == "service")
     with dependencies.open_session() as session:
         with session.begin():
+            if edit_hosting:
+                hosting.lock_hosting(session)
             resource = service.update_resource(session, scope, identifier, data, identity)
             if resource is None:
                 raise InventoryHTTPError(404, "not_found", "Recurso não encontrado.")
+            if edit_hosting:
+                hosting.set_host(session, read_scope, identifier, data["hosted_on"], identity)
             payload = serialize_resource(resource)
     return jsonify(payload)
 

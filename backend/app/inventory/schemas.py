@@ -100,12 +100,17 @@ def _validate_link(value):
 def validate_update(payload):
     required = EDITABLE_FIELDS | {"row_version"}
     if (not isinstance(payload, dict) or not required <= payload.keys()
-            or payload.keys() - (required | {"link", *DETAIL_FIELDS})):
+            or payload.keys() - (required | {"link", "hosted_on", *DETAIL_FIELDS})):
         raise InventoryValidationError("Indique os campos editáveis e a versão do registo.")
     version = payload["row_version"]
     if type(version) is not int or not 1 <= version < 2147483647:
         raise InventoryValidationError("Versão do registo inválida.")
-    data = validate_creation({key: value for key, value in payload.items() if key != "row_version"})
+    data = validate_creation({key: value for key, value in payload.items() if key not in {"row_version", "hosted_on"}})
+    if "hosted_on" in payload:
+        if data["resource_type"] != "service":
+            raise InventoryValidationError("O alojamento manual está disponível para serviços.")
+        host_id = payload["hosted_on"]
+        data["hosted_on"] = None if host_id is None else validate_resource_id(host_id)
     if not data["attributes"]:
         del data["attributes"]
     return {**data, "row_version": version}

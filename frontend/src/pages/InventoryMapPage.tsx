@@ -56,6 +56,20 @@ interface MapTree {
   children: MapTree[];
 }
 
+function treeRelationships(data: InventoryMapData): InventoryMapData {
+  const services = new Set(data.resources.filter(resource => resource.resource_type === 'service').map(resource => resource.id));
+  const serviceHosting = new Map<string, MapEdge>();
+  for (const edge of data.edges) {
+    if (edge.relation_type === 'hosts' && services.has(edge.child_id) && !serviceHosting.has(edge.child_id)) {
+      serviceHosting.set(edge.child_id, edge);
+    }
+  }
+  return {
+    resources: data.resources,
+    edges: data.edges.filter(edge => !serviceHosting.has(edge.child_id) || serviceHosting.get(edge.child_id) === edge),
+  };
+}
+
 function inventoryTrees({ resources, edges }: InventoryMapData): MapTree[] {
   const byId = new Map(resources.map(resource => [resource.id, resource]));
   const childEdges = new Map<string, MapEdge[]>();
@@ -188,7 +202,8 @@ function InventoryTreeMap({ focused }: { focused?: Resource }) {
   let trees: MapTree[] = [];
   let unlinked: MapResource[] = [];
   if (data) {
-    const overview = inventoryTrees(data);
+    const relationships = treeRelationships(data);
+    const overview = inventoryTrees(relationships);
     if (focused) {
       for (const tree of overview) {
         const path = pathTo(tree, focused.id);
@@ -200,7 +215,7 @@ function InventoryTreeMap({ focused }: { focused?: Resource }) {
       trees = overview;
       trees.forEach(tree => initialOpen.add(tree.resource.id));
       if (!trees.length) initialOpen.add(unlinkedBranch);
-      const linked = new Set(data.edges.flatMap(edge => [edge.parent_id, edge.child_id]));
+      const linked = new Set(relationships.edges.flatMap(edge => [edge.parent_id, edge.child_id]));
       unlinked = data.resources.filter(resource => !linked.has(resource.id));
     }
   }

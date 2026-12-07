@@ -101,14 +101,15 @@ def inventory_map(session, scope):
     return dict(resources=list(resources.values()), edges=list(edges.values()))
 
 
-def list_hosts(session, scope, resource_id):
+def list_hosts(session, scope, resource_id, *, now=None):
     relation = ResourceRelation
     # Keep the target scope independent of the outer query's hosting resource.
     target_visible = (
         select(Resource.id).where(scope, Resource.id == resource_id)
         .correlate(None).exists()
     )
-    now = func.statement_timestamp()
+    if now is None:
+        now = func.statement_timestamp()
     hosts = (
         _scoped_query(scope)
         .join(relation, relation.source_resource_id == Resource.id)

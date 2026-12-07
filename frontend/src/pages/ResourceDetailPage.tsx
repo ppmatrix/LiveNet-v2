@@ -4,7 +4,7 @@ import { Link, useParams } from 'react-router';
 import { ApiError, errorMessage, invalidResponse } from '../api/client';
 import { ResourceSshActions } from '../components/ResourceSshActions';
 import { getResourceAvailability, MONITORING_REFRESH_MS } from '../api/monitoring';
-import { getResource, resourceImageUrl } from '../api/inventory';
+import { getResource, getResourceHosts, resourceImageUrl } from '../api/inventory';
 import { useRemote } from '../api/useRemote';
 import { ErrorNotice, Loading } from '../components/Feedback';
 import { formatDate, ResourceState } from '../components/ResourceState';
@@ -70,6 +70,7 @@ function ResourceDetailView({resourceId}:{resourceId:string}) {
         <dl>
         <div><dt>Identifier</dt><dd className="identifier">{resource.id}</dd></div>
         <div><dt>Resource type</dt><dd><ResourceKind value={resource.resource_type} /></dd></div>
+        {resource.resource_type === 'service' && <ServiceHosts resourceId={resource.id} />}
         <div><dt>Administrative status</dt><dd><ResourceState value={resource.administrative_state} /></dd></div>
         <div><dt>Description</dt><dd className="preserve-lines">{resource.description || 'No description.'}</dd></div>
         <div><dt>Notes</dt><dd className="preserve-lines">{resource.notes || 'Sem notas.'}</dd></div>
@@ -98,6 +99,20 @@ function ResourceDetailView({resourceId}:{resourceId:string}) {
     </div>}
     <p className="context-note">Availability is tracked separately from administrative status.</p>
   </>;
+}
+
+function ServiceHosts({ resourceId }: { resourceId: string }) {
+  const load = useCallback((signal: AbortSignal) => getResourceHosts(resourceId, signal), [resourceId]);
+  const { result, retry } = useRemote(load);
+  return <div><dt>Hosted on</dt><dd>
+    {result.status === 'loading' && <Loading label="Loading hosting…" />}
+    {result.status === 'error' && <ErrorNotice message={errorMessage(result.error)} retry={retry} />}
+    {result.status === 'success' && (result.data.length === 0 ? 'No visible host.' :
+      result.data.map((host, index) => <span key={host.id}>
+        {index > 0 && ', '}
+        <Link to={'/inventory/' + encodeURIComponent(host.id)}>{host.display_name}</Link>
+      </span>))}
+  </dd></div>;
 }
 
 

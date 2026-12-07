@@ -13,8 +13,8 @@ export async function createResource(data: ResourceInput): Promise<Resource> {
   return parseResource(await request('/inventory/resources', { method: 'POST', body: data, csrf: await getCsrf() }));
 }
 
-export async function updateResource(id: string, data: ResourceInput, version: number, image?: File | null): Promise<Resource> {
-  const values = { ...data, row_version: version };
+export async function updateResource(id: string, data: ResourceInput, version: number, image?: File | null, hostedOn?: string | null): Promise<Resource> {
+  const values = { ...data, row_version: version, hosted_on: hostedOn };
   let body: Record<string, unknown> | FormData = values;
   if (image !== undefined) {
     const form = new FormData();
@@ -92,6 +92,19 @@ export async function getResources(query: ResourceQuery, signal?: AbortSignal): 
 
 export async function getResource(id: string, signal?: AbortSignal): Promise<Resource> {
   return parseResource(await request('/inventory/resources/' + encodeURIComponent(id), { signal }));
+}
+
+export async function getResourceHosts(id: string, signal: AbortSignal): Promise<Resource[]> {
+  const data = await request('/inventory/resources/' + encodeURIComponent(id) + '/hosts', { signal });
+  if (!isRecord(data) || !Array.isArray(data.items)) return invalidResponse();
+  return data.items.map(parseResource);
+}
+
+export async function getHostingOptions(id: string, signal: AbortSignal) {
+  const data = await request('/inventory/resources/' + encodeURIComponent(id) + '/hosting', { signal });
+  if (!isRecord(data) || !Array.isArray(data.current) || !Array.isArray(data.options)
+      || typeof data.editable !== 'boolean') return invalidResponse();
+  return { current: data.current.map(parseResource), options: data.options.map(parseResource), editable: data.editable };
 }
 
 export type ProxmoxMetrics =

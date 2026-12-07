@@ -51,6 +51,9 @@ export function errorMessage(error: unknown): string {
   if (error.code === 'target_authorization_paused') return 'Authorization is unavailable while the controller is paused.';
   if (error.code === 'target_authorization_unavailable') return 'Authorization through the portal is unavailable in this installation.';
   if (error.code === 'target_not_allowed') return 'The target or resource is not authorized for this check.';
+  if (error.code === 'invalid_host') return 'Select an active physical host or VM you can access.';
+  if (error.code === 'hosting_cycle') return 'This assignment would create a hosting cycle. Select another host.';
+  if (error.code === 'hosting_conflict') return 'This hosting assignment cannot be changed in this form. Check the resource details.';
   if (error.code === 'invalid_image') return 'Choose a valid still JPEG, PNG or WebP image up to 768 KiB and 4096 pixels per side.';
   if (error.status === 413) return 'The request is too large.';
   if (error.status === 429) return 'Too many attempts. Wait before trying again.';

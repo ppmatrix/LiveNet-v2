@@ -414,3 +414,95 @@ def test_resource_media_is_versioned_scoped_and_omitted_from_json(api, monkeypat
     assert removed.status_code == 200
     assert removed.json['link'] is None and not removed.json['has_image']
     assert client.get(image_path, base_url=ORIGIN).status_code == 404
+
+
+def test_service_hosting_moves_and_removes_only_manual_hosting(api, monkeypatch):
+    s = api.s
+    client = api.login('isolated')
+    guest = s.rid
+    network, tensor, vm = (uuid4() for _ in range(3))
+    path = f'/api/v1/inventory/resources/{guest}'
+    headers = {'Origin': ORIGIN, 'X-CSRF-Token': csrf(client)}
+    with s.pg.admin.begin() as c:
+        for rid, name, kind in [(network, 'ppmatrix', 'network'), (tensor, 'TensorCore', 'physical_host'),
+                                (vm, 'VM DEV', 'virtual_machine')]:
+            sql(c, """INSERT INTO inventory.resources
+                (id,resource_type,display_name,attributes,administrative_state,created_at,updated_at,row_version)
+                VALUES (:id,:kind,:name,'{}','active',now(),now(),1)""", id=rid, kind=kind, name=name)
+        for source, target, kind, origin in [(guest, network, 'connected_to', 'manual'),
+                                              (tensor, network, 'connected_to', 'manual'),
+                                              (tensor, vm, 'hosts', 'proxmox')]:
+            sql(c, """INSERT INTO inventory.resource_relations
+                (id,source_resource_id,target_resource_id,relation_type,source_type,valid_from)
+                VALUES(gen_random_uuid(),:source,:target,:kind,:origin,now())""",
+                source=source, target=target, kind=kind, origin=origin)
+    grant_inventory_map(s.pg.settings, proxmox_import=True)
+
+    def get(endpoint):
+        response = client.get(endpoint, base_url=ORIGIN)
+        assert response.status_code == 200, response.json
+        return response.json
+
+    def save(host, version):
+        return client.patch(path, base_url=ORIGIN, headers=headers,
+                            json=dict(resource_type='service', display_name='TensorCore Control Center',
+                                      description=None, administrative_state='active', row_version=version,
+                                      hosted_on=str(host) if host else None))
+
+    def edge(parent, child, kind):
+        return dict(parent_id=str(parent), child_id=str(child), relation_type=kind)
+
+    options = get(path + '/hosting')
+    assert options['editable'] and options['current'] == []
+    assert {host['id'] for host in options['options']} == {str(tensor), str(vm)}
+    assert save(guest, 1).status_code == save(network, 1).status_code == 400
+    assert client.patch(path, base_url=ORIGIN, json={'hosted_on': str(tensor)}).status_code == 403
+    access = api.app.extensions['inventory'].access
+    with monkeypatch.context() as patch:
+        patch.setattr(access, 'read_scope', lambda _: Resource.id != tensor)
+        assert save(tensor, 1).status_code == 400
+        assert [host['id'] for host in get(path + '/hosting')['options']] == [str(vm)]
+        patch.setattr(access, 'update_scope', lambda _: None)
+        assert save(vm, 1).status_code == 403
+
+    first = save(tensor, 1)
+    assert first.status_code == 200, first.json
+    assert save(vm, 1).status_code == 409
+    assert [host['id'] for host in get(path + '/hosts')['items']] == [str(tensor)]
+    with monkeypatch.context() as patch:
+        patch.setattr(access, 'read_scope', lambda _: Resource.id != tensor)
+        assert not get(path + '/hosting')['editable']
+        assert save(None, 2).status_code == 409
+    assert edge(tensor, guest, 'hosts') in get('/api/v1/inventory/map')['edges']
+
+    with s.pg.admin.begin() as c:
+        # A future outgoing link can make a proposed host a descendant.
+        conflict = sql(c, """INSERT INTO inventory.resource_relations
+            (id,source_resource_id,target_resource_id,relation_type,source_type,valid_from)
+            VALUES(gen_random_uuid(),:guest,:vm,'hosts','manual',now()+interval '1 day') RETURNING id""",
+            guest=guest, vm=vm).scalar_one()
+    assert save(vm, 2).json['error']['code'] == 'hosting_cycle'
+    assert get(path)['row_version'] == 2
+    with s.pg.admin.begin() as c:
+        sql(c, 'DELETE FROM inventory.resource_relations WHERE id=:id', id=conflict)
+
+    moved = save(vm, 2)
+    assert moved.status_code == 200, moved.json
+    assert [host['id'] for host in get(path + '/hosts')['items']] == [str(vm)]
+    removed = save(None, 3)
+    assert removed.status_code == 200, removed.json
+    assert get(path + '/hosts')['items'] == []
+    edges = get('/api/v1/inventory/map')['edges']
+    assert len(edges) == 3
+    assert edge(network, guest, 'connected_to') in edges
+    assert edge(network, tensor, 'connected_to') in edges
+    assert edge(tensor, vm, 'hosts') in edges
+    with s.pg.admin.begin() as c:
+        assert sql(c, """SELECT count(*), count(valid_until) FROM inventory.resource_relations
+            WHERE target_resource_id=:guest AND relation_type='hosts'""", guest=guest).one() == (2, 2)
+        sql(c, """INSERT INTO inventory.resource_relations
+            (id,source_resource_id,target_resource_id,relation_type,source_type,valid_from)
+            VALUES(gen_random_uuid(),:vm,:guest,'hosts','proxmox',now())""", vm=vm, guest=guest)
+    assert not get(path + '/hosting')['editable']
+    assert save(None, 4).status_code == 409
+    assert [host['id'] for host in get(path + '/hosts')['items']] == [str(vm)]

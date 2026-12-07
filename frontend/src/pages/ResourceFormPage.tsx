@@ -5,7 +5,7 @@ import { ApiError, errorMessage } from '../api/client';
 import { administrativeStates, resourceTypes, SSH_ALIAS } from '../api/contracts';
 import type { Resource } from '../api/contracts';
 import type { ResourceInput } from '../api/inventory';
-import { createResource, getResource, resourceImageUrl, updateResource, validResourceLink } from '../api/inventory';
+import { createResource, getHostingOptions, getResource, resourceImageUrl, updateResource, validResourceLink } from '../api/inventory';
 import { useRemote } from '../api/useRemote';
 import { useSession } from '../auth/SessionProvider';
 import { ErrorNotice, Loading } from '../components/Feedback';
@@ -36,6 +36,8 @@ export function ResourceForm({ resource, candidateSave, onPendingChange }: { res
   const imageUrl = image ? previewUrl : image === undefined && resource?.has_image ? resourceImageUrl(resource.id) : undefined;
   const [aliasError, setAliasError] = useState(false);
   const [state, setState] = useState(resource?.administrative_state || 'active');
+  const [hostedOn, setHostedOn] = useState<string | null>();
+  const canEditHosting = resource?.resource_type === 'service' && type === 'service';
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [nameError, setNameError] = useState(false);
@@ -63,7 +65,9 @@ export function ResourceForm({ resource, candidateSave, onPendingChange }: { res
         description: description || null, administrative_state: state,
         ...(!candidateSave && { notes: notes || null, ssh_alias: sshAlias || null }),
         ...(resource && (link.trim() || resource.link) && { link: link.trim() || null }) };
-      const saved = candidateSave ? await candidateSave(data) : resource ? await updateResource(resource.id, data, resource.row_version, image) : await createResource(data);
+      const saved = candidateSave ? await candidateSave(data) : resource
+        ? await updateResource(resource.id, data, resource.row_version, image, canEditHosting ? hostedOn : undefined)
+        : await createResource(data);
       navigate('/inventory/' + encodeURIComponent(saved.id));
     } catch (failure) {
       if (failure instanceof ApiError && failure.status === 401) { expire(); return; }
@@ -95,6 +99,8 @@ export function ResourceForm({ resource, candidateSave, onPendingChange }: { res
             <select id="resource-form-type" value={type} onChange={event => setType(event.target.value)} required>
               {candidateSave && <option value="">Select a resource type</option>}{Object.entries(resourceTypes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select></div>
+          {resource && canEditHosting &&
+            <ServiceHostField id={resource.id} draft={hostedOn} onChange={setHostedOn} />}
           <div><label htmlFor="resource-description">Description</label>
             <textarea id="resource-description" value={description} onChange={event => setDescription(event.target.value)} rows={4} /></div>
           <div><label htmlFor="resource-form-state">Administrative status</label>
@@ -145,6 +151,37 @@ export function ResourceForm({ resource, candidateSave, onPendingChange }: { res
       </form>
     </section>
   </>;
+}
+
+function ServiceHostField({ id, draft, onChange }: {
+  id: string;
+  draft?: string | null;
+  onChange: (hostId?: string | null) => void;
+}) {
+  const load = useCallback((signal: AbortSignal) => getHostingOptions(id, signal), [id]);
+  const { result, retry } = useRemote(load);
+  if (result.status === 'loading') return <Loading label="Loading hosting…" />;
+  if (result.status === 'error') return <ErrorNotice message={errorMessage(result.error)} retry={retry} />;
+  const { current, options, editable } = result.data;
+  if (!editable) return <div>
+    <p>Hosted on{current.length ? ' · ' + current.map(host => host.display_name).join(', ') : ''}</p>
+    <p className="context-note">This hosting assignment cannot be changed in this form.</p>
+  </div>;
+  const original = current[0]?.id ?? '';
+  const hosts = [...options, ...current.filter(host => !options.some(option => option.id === host.id))];
+  return <div>
+    <label htmlFor="resource-hosted-on">Hosted on</label>
+    <select id="resource-hosted-on" value={draft === undefined ? original : draft ?? ''}
+      onChange={event => {
+        const hostId = event.target.value;
+        onChange(hostId === original ? undefined : hostId || null);
+      }}>
+      <option value="">No host</option>
+      {hosts.map(host => <option key={host.id} value={host.id}>
+        {host.display_name} ({resourceTypes[host.resource_type] ?? host.resource_type})
+      </option>)}
+    </select>
+  </div>;
 }
 
 export function ResourceCreatePage() {
