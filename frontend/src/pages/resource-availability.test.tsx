@@ -178,6 +178,39 @@ describe('Disponibilidade Inventory',()=>{
     } finally { vi.useRealTimers(); }
   });
 
+  it('confirma uma porta nova e mantém o formulário aberto se a firewall falhar', async () => {
+    const attempts: unknown[] = [];
+    const cbs = { ...identifier, identifier_value: '10.10.77.225', normalized_value: '10.10.77.225', namespace: 'staging' };
+    const saved = { ...check, namespace: 'staging', ipv4: cbs.normalized_value, port: 8501,
+      enabled: true, operational_condition: 'ready' };
+    http((url, options) => {
+      if (url.pathname.endsWith('/checks/add')) {
+        attempts.push(JSON.parse(String(options.body)));
+        return attempts.length === 1 ? failure(503, 'monitoring_scope_firewall_diverged') : json(saved, 201);
+      }
+      return json(page(attempts.length > 1 ? [saved] : []));
+    }, [...editor, 'monitoring_operator', 'security_admin'], [cbs], url =>
+      json({ state: 'port_authorization_required', port: Number(url.searchParams.get('port')), reason: 'port' }));
+    renderApp('/inventory/' + resource.id);
+    const actor = userEvent.setup();
+    await actor.click(await screen.findByRole('button', { name: 'Add TCP check' }));
+    await screen.findByRole('option', { name: '10.10.77.225 · staging' });
+    const port = screen.getByLabelText('TCP port');
+    await actor.clear(port);
+    await actor.type(port, '8501');
+    const confirm = await screen.findByRole('button', { name: 'Authorize and enable' });
+    await actor.click(confirm);
+    expect(await screen.findByRole('alert')).toHaveTextContent('The check was not enabled.');
+    expect(screen.queryByRole('button', { name: 'Disable 10.10.77.225:8501' })).toBeNull();
+    await waitFor(() => expect(confirm).toBeEnabled());
+    await actor.click(confirm);
+    expect(await screen.findByRole('button', { name: 'Disable 10.10.77.225:8501' })).toBeVisible();
+    expect(attempts).toEqual(Array(2).fill({
+      identifier_id: cbs.id, namespace: 'staging', port: 8501, interval_seconds: 60,
+      timeout_ms: 3000, activate: true, authorize_port: true,
+    }));
+  });
+
   it('pede a escolha entre vários IPv4 e bloqueia os dois botões fora do âmbito', async () => {
     const other = {...identifier,id:'aa433f62-e507-4cfa-9ca3-0fc9d9b48c05',normalized_value:'10.42.1.9'};
     http((_url,options)=>{

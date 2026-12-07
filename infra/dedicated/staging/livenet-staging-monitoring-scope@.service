@@ -1,0 +1,20 @@
+[Unit]
+Description=Apply one exact Monitoring endpoint in STAGING
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/livenet-staging/backend
+ExecStart=/opt/livenet-staging/.venv/bin/python -B -m installation.staging_monitoring_port
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+TimeoutStartSec=15
+Environment=PGSSLCERT=/etc/livenet-staging/tls/no-client-cert/postgresql.crt
+Environment=PGSSLKEY=/etc/livenet-staging/tls/no-client-cert/postgresql.key
+CapabilityBoundingSet=CAP_NET_ADMIN
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/run/lock
+PrivateTmp=yes
+UMask=0077

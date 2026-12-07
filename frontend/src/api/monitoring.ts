@@ -154,7 +154,7 @@ export async function getHistory(rid:string,id:string,kind:'results'|'transition
     if(!isRecord(v)||v.check_id!==id||typeof v.id!=='string'||(kind==='results'?typeof v.technical_code!=='string':typeof v.after_state!=='string'))return invalidResponse();return v;
   });
 }
-const authorizationStates = ['authorized', 'authorization_required', 'outside_scope', 'paused', 'unavailable'] as const;
+const authorizationStates = ['authorized', 'authorization_required', 'port_authorization_required', 'outside_scope', 'paused', 'unavailable'] as const;
 type AuthorizationState = typeof authorizationStates[number];
 
 type ScopeRestriction = 'network' | 'port' | 'namespace';

@@ -823,3 +823,33 @@ aprovado, repetir o mesmo comando permite concluir uma instalação
 interrompida. Uma divergência exige revisão antes de arrancar o
 worker. Confirmar novo resultado do ecEng e fecho do socket. O
 primeiro check SSH é habilitado mais tarde no portal pelo utilizador.
+
+### Autorizar uma porta TCP nova pelo portal
+
+Antes de publicar a revisão que inclui **Authorize and enable**, copiar
+as duas unidades a partir do commit candidato para um diretório na VM.
+O pacote habitual contém o backend e o frontend. Na VM, instalar as
+unidades dessa cópia e ativar o socket local:
+
+```bash
+read -rp 'Diretório com as duas unidades da revisão candidata: ' units
+sudo install -m 0644 "$units/livenet-staging-monitoring-scope.socket" \
+  "$units/livenet-staging-monitoring-scope@.service" /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now livenet-staging-monitoring-scope.socket
+```
+
+Publicar pelo fluxo habitual. O portal deteta o socket ao arrancar.
+
+Em **New TCP check**, a ação requer os papéis **Security admin**,
+**Inventory editor**, **Monitoring editor** e **Monitoring operator**.
+O IPv4 tem de estar ativo no recurso e dentro de uma rede já autorizada
+de Monitoring. Confirmar o destino mostrado no formulário.
+
+O aplicador acrescenta apenas o par IPv4 `/32` e porta TCP, verifica a tabela
+nftables do worker e confirma a transação do controlador antes de a API
+autorizar o check e o ativar. Nesta operação o worker continua em execução.
+Em caso de falha, os checks ficam no estado anterior. Se a atualização tiver
+sido interrompida entre nftables e o commit SQL, repetir a confirmação do
+mesmo par permite reconciliar os dois estados. Uma divergência da firewall
+exige verificar a tabela dedicada antes de repetir.

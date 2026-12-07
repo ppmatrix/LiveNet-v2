@@ -88,8 +88,10 @@ def body(action):
     if not isinstance(data,dict):raise Problem(400,'invalid_request')
     allowed={'identifier_id','namespace','port','interval_seconds','timeout_ms'} if action in ('create','patch','add') else set()
     if action=='add':
-        allowed |= {'activate'}
-        if type(data.get('activate')) is not bool:raise Problem(400,'invalid_request')
+        allowed |= {'activate', 'authorize_port'}
+        if (type(data.get('activate')) is not bool or type(data.get('authorize_port', False)) is not bool
+                or data.get('authorize_port') and not data['activate']):
+            raise Problem(400, 'invalid_request')
     if action=='target':
         allowed={'identifier_id','port'}
         if set(data)!=allowed:raise Problem(400,'invalid_request')
@@ -395,6 +397,13 @@ def add_check(resource_id):
     deps, identity, scope = caller(write=True)
     data = body('add')
     activate = data.pop('activate')
+    authorize_port = data.pop('authorize_port', False)
+    extend_scope = current_app.config.get('MONITORING_SCOPE_APPLY')
+    if authorize_port:
+        if 'security_admin' not in current_app.extensions['security'].authenticated().roles:
+            raise Problem(403, 'forbidden')
+        if extend_scope is None:
+            raise Problem(503, 'monitoring_scope_apply_unavailable')
     if activate:
         caller(write=True, operator=True)
         if current_app.config.get('NETWORK_ADMISSIONS_BLOCKED'):
@@ -411,8 +420,10 @@ def add_check(resource_id):
         if namespace != data['namespace']:
             raise Problem(409,'invalid_target')
         contract = session.scalar(select(func.network_control.runtime_contract(namespace)))
-        if scope_restriction(contract['binding'],address,port,contract.get('monitoring_scope')):
-            raise Problem(409,'target_outside_scope')
+        monitor_scope = contract.get('monitoring_scope')
+        restriction = scope_restriction(contract['binding'], address, port, monitor_scope)
+        if restriction and not (restriction == 'port' and authorize_port and monitor_scope is not None):
+            raise Problem(409, 'target_outside_scope')
         c, v = Check.__table__.c, CheckVersion.__table__.c
         matches = session.execute(select(c.id,c.row_version,c.enabled,v.identifier_id,v.interval_seconds,v.timeout_ms)
             .where(c.resource_id==rid,v.check_id==c.id,v.revision==c.current_revision,
@@ -426,6 +437,18 @@ def add_check(resource_id):
             if not legacy:
                 if not portal_targets(session):
                     raise Problem(503,'target_authorization_unavailable')
+                if authorize_port:
+                    if contract['paused']:
+                        raise Problem(409, 'target_authorization_paused')
+                    # The policy helper commits independently using the controller lock.
+                    # Ordinary check authorization and activation still run afterwards.
+                    error = extend_scope(actor=str(identity.actor_id), resource=str(rid), identifier=str(identifier),
+                                         namespace=namespace, ipv4=address, port=port)
+                    if error:
+                        status = (403 if error == 'forbidden' else 409 if error in {
+                            'target_outside_scope', 'target_authorization_paused', 'invalid_target', 'identifier_closed',
+                        } else 503)
+                        raise Problem(status, error)
                 authorize_exact_target(session,identity.actor_id,rid,identifier,namespace,address,port)
         if existing:
             cid, version, enabled = existing[:3]
@@ -473,9 +496,16 @@ def target_authorization(resource_id):
         portal = portal_targets(session)
         contract = session.scalar(select(func.network_control.runtime_contract(namespace)))
         binding = contract['binding']
-        restriction = scope_restriction(binding,address,port,contract.get('monitoring_scope'))
+        monitor_scope = contract.get('monitoring_scope')
+        restriction = scope_restriction(binding, address, port, monitor_scope)
+        user = current_app.extensions['security'].authenticated()
+        can_extend = (not writing and portal and restriction == 'port' and monitor_scope is not None
+                      and current_app.config.get('MONITORING_SCOPE_APPLY') is not None
+                      and {'security_admin', 'inventory_editor', 'monitoring_editor', 'monitoring_operator'} <= user.roles)
         state = 'unavailable'
-        if restriction:
+        if can_extend:
+            state = 'paused' if contract['paused'] else 'port_authorization_required'
+        elif restriction:
             state = 'outside_scope'
         elif portal and contract['paused']:
             state = 'paused'

@@ -49,6 +49,10 @@ export function errorMessage(error: unknown): string {
   if (error.code === 'target_authorization_required') return 'This IP and port still need authorization for the resource. Authorize the target in the check form or contact a Monitoring operator.';
   if (error.code === 'target_outside_scope') return 'This IP or port is outside the Monitoring network scope. Verify the target or contact the administrator.';
   if (error.code === 'target_authorization_paused') return 'Authorization is unavailable while the controller is paused.';
+  if (error.code === 'monitoring_scope_apply_unavailable') return 'The Monitoring firewall service is unavailable. The check was not enabled.';
+  if (error.code === 'monitoring_scope_firewall_failed') return 'Could not apply the worker firewall rule. The check was not enabled.';
+  if (error.code === 'monitoring_scope_firewall_diverged') return 'The worker firewall does not match the Monitoring policy. The check was not enabled.';
+  if (error.code === 'monitoring_scope_apply_failed') return 'Could not confirm the Monitoring policy update. The check was not enabled.';
   if (error.code === 'target_authorization_unavailable') return 'Authorization through the portal is unavailable in this installation.';
   if (error.code === 'target_not_allowed') return 'The target or resource is not authorized for this check.';
   if (error.code === 'invalid_host') return 'Select an active physical host or VM you can access.';

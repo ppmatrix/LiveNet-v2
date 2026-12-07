@@ -235,6 +235,20 @@ def worker_preflight(settings, binding, policy, args):
     check_egress(expected, EGRESS, restore=True)
 
 
+def reconcile_monitoring_egress(uid, database, targets, current_scope, scope):
+    baseline = egress_reference(uid, database, targets, current_scope)
+    expected = egress_reference(uid, database, targets, scope)
+    actual = nft('-s', 'list', 'table', 'inet', EGRESS).strip()
+    require(actual in (baseline, expected), 'STAGING_MONITORING_EGRESS_DIVERGED')
+    if actual != expected:
+        transaction = f'delete table inet {EGRESS}\n{expected}\n'
+        nft('--check', '-f', '-', source=transaction)
+        require(nft('-s', 'list', 'table', 'inet', EGRESS).strip() == actual,
+                'STAGING_MONITORING_EGRESS_DIVERGED')
+        nft('-f', '-', source=transaction)
+    check_egress(expected, EGRESS)
+
+
 def configure_monitoring_scope(settings, binding, args):
     require(binding.mode == 'controlled' and binding.namespace == 'staging', 'STAGING_CONTROLLED_REQUIRED')
     state = subprocess.run(
@@ -248,19 +262,8 @@ def configure_monitoring_scope(settings, binding, args):
     scope = parse_scope(args.allow)
     database = settings.values['database']
     uid = pwd.getpwnam(args.worker_user).pw_uid
-    expected = egress_reference(uid, database, targets, scope)
-
     def reconcile_egress(current_scope):
-        baseline = egress_reference(uid, database, targets, current_scope)
-        actual = nft('-s', 'list', 'table', 'inet', EGRESS).strip()
-        require(actual in (baseline, expected), 'STAGING_MONITORING_EGRESS_DIVERGED')
-        if actual != expected:
-            transaction = f'delete table inet {EGRESS}\n{expected}\n'
-            nft('--check', '-f', '-', source=transaction)
-            require(nft('-s', 'list', 'table', 'inet', EGRESS).strip() == actual,
-                    'STAGING_MONITORING_EGRESS_DIVERGED')
-            nft('-f', '-', source=transaction)
-        check_egress(expected, EGRESS)
+        reconcile_monitoring_egress(uid, database, targets, current_scope, scope)
 
     # Reconcile the worker's firewall before committing the controller scope.
     # After an interrupted commit, the same request can adopt the candidate table.

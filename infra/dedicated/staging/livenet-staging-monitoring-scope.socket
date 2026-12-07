@@ -1,0 +1,14 @@
+[Unit]
+Description=Apply an exact Monitoring endpoint in STAGING
+Before=livenet-staging-web.service
+
+[Socket]
+ListenStream=/run/livenet-staging-monitoring-scope.sock
+Accept=yes
+SocketUser=livenet-web-staging
+SocketGroup=livenet-web-staging
+SocketMode=0600
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

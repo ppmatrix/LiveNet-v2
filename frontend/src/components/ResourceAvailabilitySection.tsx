@@ -106,8 +106,12 @@ function Availability({resourceId,archived,resourceRefreshing=false,editor,opera
     :restriction==='namespace'?'The controller has no Monitoring scope for this namespace.'
     :'This IP address or port is outside the controller’s Monitoring scope.';
   const locked=pending||uncertain||resourceRefreshing||archived||result.status!=='success';
-  const canSave=!locked&&!!chosen&&validPort&&validTiming&&!!targetState&&targetState!=='outside_scope';
+  const validDraft = !locked && !!chosen && validPort && validTiming;
+  const canSave = validDraft && !!targetState && targetState !== 'outside_scope' && targetState !== 'port_authorization_required';
   const canActivate=canSave&&(targetState==='authorized'||targetState==='authorization_required')&&!data?.service.network_paused;
+
+  const canAuthorizePort = validDraft && admin && editor && operator &&
+    targetState === 'port_authorization_required' && !data?.service.network_paused;
 
   function identifiersChanged(){
     addresses.retry();
@@ -123,15 +127,15 @@ function Availability({resourceId,archived,resourceRefreshing=false,editor,opera
     setDraft({identifier_id:c.identifier_id,port:String(c.port),interval_seconds:String(c.interval_seconds),timeout_ms:String(c.timeout_ms)});
   }
 
-  async function mutate(action:'add'|'patch'|'enable'|'disable',check:Check|null=editing,activate=false){
+  async function mutate(action:'add'|'patch'|'enable'|'disable',check:Check|null=editing,activate=false,authorizePort=false){
     if(busy.current||locked)return;
     const writingDraft=action==='add'||action==='patch';
-    if(writingDraft&&(!canSave||activate&&!canActivate))return;
+    if (writingDraft && (authorizePort ? !canAuthorizePort : !canSave || activate && !canActivate)) return;
     busy.current=true;setPending(true);setError(null);setNotice(null);
     const configuration={identifier_id:chosenId,namespace:chosen?.namespace,port,interval_seconds:interval,timeout_ms:timeout};
     try{
       if(action==='add'){
-        const stored=await addCheck(resourceId,{...configuration,activate});
+        const stored=await addCheck(resourceId,{...configuration,activate,...(authorizePort && {authorize_port:true})});
         setNotice(stored.enabled?'Check enabled.':'Check saved as disabled.');
         setPage(1);
       }else{
@@ -143,7 +147,8 @@ function Availability({resourceId,archived,resourceRefreshing=false,editor,opera
       if(e instanceof ApiError&&e.status===401)expire();
       setError(errorMessage(e));
       const knownScopeError=e instanceof ApiError&&['target_not_allowed','target_outside_scope','target_authorization_required',
-        'target_authorization_paused','check_already_configured'].includes(e.code);
+        'target_authorization_paused','check_already_configured','monitoring_scope_apply_unavailable',
+        'monitoring_scope_apply_failed','monitoring_scope_firewall_failed','monitoring_scope_firewall_diverged'].includes(e.code);
       if(e instanceof ApiError&&e.code==='target_authorization_required'&&check&&action==='enable')edit(check);
       if(action==='add'){setPage(1);retry();}
       if(e instanceof ApiError&&e.code==='target_outside_scope')target.retry();
@@ -226,6 +231,8 @@ function Availability({resourceId,archived,resourceRefreshing=false,editor,opera
         {!targetState && target.result.status!=='error'&&<p role="status">Checking Monitoring scope…</p>}
         {target.result.status==='error'&&<ErrorNotice message={errorMessage(target.result.error)} retry={target.retry}/>}
         {targetState==='outside_scope'&&<p>{scopeMessage}</p>}
+        {targetState==='port_authorization_required' &&
+          <p>Authorize TCP {port} for {chosen.normalized_value} before enabling this check.</p>}
         {targetState==='paused'&&<p>Network operations are paused. You can save the check as disabled.</p>}
         {targetState==='unavailable'&&<p>Install the Monitoring profile to authorize targets through the portal.</p>}
         {targetState==='authorization_required'&&!operator&&<p>Ask a Monitoring operator to authorize the target before enabling the check.</p>}
@@ -251,8 +258,11 @@ function Availability({resourceId,archived,resourceRefreshing=false,editor,opera
       <div className="page-actions">
         {editor&&<button type="button" className="button button-secondary" disabled={!canSave}
           onClick={()=>void mutate(editing?'patch':'add')}>{editing?'Save configuration':'Save as disabled'}</button>}
-        {editor&&operator&&!editing&&<button type="button" className="button" disabled={!canActivate}
-          onClick={()=>void mutate('add',null,true)}>Add and enable</button>}
+        {editor && operator && !editing && (targetState === 'port_authorization_required'
+          ? <button type="button" className="button" disabled={!canAuthorizePort}
+              onClick={() => void mutate('add', null, true, true)}>Authorize and enable</button>
+          : <button type="button" className="button" disabled={!canActivate}
+              onClick={() => void mutate('add', null, true)}>Add and enable</button>)}
         <button type="button" className="button button-secondary" disabled={pending} onClick={closeForm}>Cancel</button>
       </div>
     </div>}
