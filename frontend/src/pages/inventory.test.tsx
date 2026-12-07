@@ -15,46 +15,47 @@ function inventoryHttp(handler: Handler, identity = user) {
 }
 
 describe('inventário e detalhe', () => {
-  it('permite escolher um host físico, mudar para uma VM e remover o alojamento de um serviço', async () => {
-    const browser = userEvent.setup();
-    const service = { ...resource, display_name: 'TensorCore Control Center', resource_type: 'service' };
-    const tensor = { ...resource, id: 'tensor', display_name: 'TensorCore', resource_type: 'physical_host' };
-    const vm = { ...resource, id: 'vm', display_name: 'VM DEV', resource_type: 'virtual_machine' };
-    const path = '/api/v1/inventory/resources/' + service.id;
-    let current: typeof resource | undefined;
-    let version = service.row_version;
-    let next: string | null = tensor.id;
-    inventoryHttp((url, options) => {
-      if (url.pathname === path + '/hosting') return json({ current: current ? [current] : [], options: [tensor, vm], editable: true });
-      if (url.pathname === path + '/hosts') return json({ items: current ? [current] : [] });
-      if (url.pathname === path + '/networks') return json({ items: [] });
-      if (url.pathname === path + '/identifiers') return json({ ...page([]), resource_row_version: version });
-      if (url.pathname === path) {
-        if (options.method === 'PATCH') {
-          expect(JSON.parse(String(options.body))).toMatchObject({ hosted_on: next, row_version: version });
-          current = [tensor, vm].find(host => host.id === next);
-          version += 1;
+  it.each([['service', 'TensorCore Control Center'], ['container', 'FaceID']] as const)(
+    'permite escolher, mudar e remover o alojamento de %s', async (kind, name) => {
+      const browser = userEvent.setup();
+      const application = { ...resource, display_name: name, resource_type: kind };
+      const tensor = { ...resource, id: 'tensor', display_name: 'TensorCore', resource_type: 'physical_host' };
+      const vm = { ...resource, id: 'vm', display_name: 'VM DEV', resource_type: 'virtual_machine' };
+      const path = '/api/v1/inventory/resources/' + application.id;
+      let current: typeof resource | undefined;
+      let version = application.row_version;
+      let next: string | null = tensor.id;
+      inventoryHttp((url, options) => {
+        if (url.pathname === path + '/hosting') return json({ current: current ? [current] : [], options: [tensor, vm], editable: true });
+        if (url.pathname === path + '/hosts') return json({ items: current ? [current] : [] });
+        if (url.pathname === path + '/networks') return json({ items: [] });
+        if (url.pathname === path + '/identifiers') return json({ ...page([]), resource_row_version: version });
+        if (url.pathname === path) {
+          if (options.method === 'PATCH') {
+            expect(JSON.parse(String(options.body))).toMatchObject({ hosted_on: next, row_version: version });
+            current = [tensor, vm].find(host => host.id === next);
+            version += 1;
+          }
+          return json({ ...application, row_version: version });
         }
-        return json({ ...service, row_version: version });
+        return failure(404, 'not_found');
+      }, { ...user, roles: ['inventory_reader', 'inventory_editor'] });
+      renderApp('/inventory/' + application.id + '/edit');
+      for (const [before, after] of [['', tensor.id], [tensor.id, vm.id], [vm.id, null]] as const) {
+        next = after;
+        const field = await screen.findByLabelText('Hosted on');
+        expect(field).toHaveValue(before);
+        await browser.selectOptions(field, after ?? '');
+        await browser.click(screen.getByRole('button', { name: 'Save resource' }));
+        await screen.findByRole('heading', { name: application.display_name });
+        if (after) {
+          await screen.findByRole('link', { name: after === tensor.id ? tensor.display_name : vm.display_name });
+          await browser.click(screen.getByRole('link', { name: 'Edit' }));
+        } else {
+          expect(await screen.findByText('No visible host.')).toBeVisible();
+        }
       }
-      return failure(404, 'not_found');
-    }, { ...user, roles: ['inventory_reader', 'inventory_editor'] });
-    renderApp('/inventory/' + service.id + '/edit');
-    for (const [before, after] of [['', tensor.id], [tensor.id, vm.id], [vm.id, null]] as const) {
-      next = after;
-      const field = await screen.findByLabelText('Hosted on');
-      expect(field).toHaveValue(before);
-      await browser.selectOptions(field, after ?? '');
-      await browser.click(screen.getByRole('button', { name: 'Save resource' }));
-      await screen.findByRole('heading', { name: service.display_name });
-      if (after) {
-        await screen.findByRole('link', { name: after === tensor.id ? tensor.display_name : vm.display_name });
-        await browser.click(screen.getByRole('link', { name: 'Edit' }));
-      } else {
-        expect(await screen.findByText('No visible host.')).toBeVisible();
-      }
-    }
-  });
+    });
 
   it('mostra os campos reais e navega da lista para o detalhe', async () => {
     mockHttp();

@@ -3,6 +3,8 @@ import json
 from datetime import datetime, timezone
 from uuid import uuid4
 
+import pytest
+
 from app.inventory.models import Resource
 from installation.admin import grant_inventory_details, grant_inventory_map
 from test_monitoring_storage import WORKER, claim, create, enable, leader, pg, sql, store
@@ -416,7 +418,8 @@ def test_resource_media_is_versioned_scoped_and_omitted_from_json(api, monkeypat
     assert client.get(image_path, base_url=ORIGIN).status_code == 404
 
 
-def test_service_hosting_moves_and_removes_only_manual_hosting(api, monkeypatch):
+@pytest.mark.parametrize("guest_type,name", [("service", "TensorCore Control Center"), ("container", "FaceID")])
+def test_application_hosting_moves_and_removes_only_manual_hosting(api, monkeypatch, guest_type, name):
     s = api.s
     client = api.login('isolated')
     guest = s.rid
@@ -424,11 +427,13 @@ def test_service_hosting_moves_and_removes_only_manual_hosting(api, monkeypatch)
     path = f'/api/v1/inventory/resources/{guest}'
     headers = {'Origin': ORIGIN, 'X-CSRF-Token': csrf(client)}
     with s.pg.admin.begin() as c:
-        for rid, name, kind in [(network, 'ppmatrix', 'network'), (tensor, 'TensorCore', 'physical_host'),
-                                (vm, 'VM DEV', 'virtual_machine')]:
+        sql(c, "UPDATE inventory.resources SET resource_type=:kind,display_name=:name WHERE id=:id",
+            kind=guest_type, name=name, id=guest)
+        for rid, host_name, host_type in [(network, 'ppmatrix', 'network'), (tensor, 'TensorCore', 'physical_host'),
+                                          (vm, 'VM DEV', 'virtual_machine')]:
             sql(c, """INSERT INTO inventory.resources
                 (id,resource_type,display_name,attributes,administrative_state,created_at,updated_at,row_version)
-                VALUES (:id,:kind,:name,'{}','active',now(),now(),1)""", id=rid, kind=kind, name=name)
+                VALUES (:id,:kind,:name,'{}','active',now(),now(),1)""", id=rid, kind=host_type, name=host_name)
         for source, target, kind, origin in [(guest, network, 'connected_to', 'manual'),
                                               (tensor, network, 'connected_to', 'manual'),
                                               (tensor, vm, 'hosts', 'proxmox')]:
@@ -445,7 +450,7 @@ def test_service_hosting_moves_and_removes_only_manual_hosting(api, monkeypatch)
 
     def save(host, version):
         return client.patch(path, base_url=ORIGIN, headers=headers,
-                            json=dict(resource_type='service', display_name='TensorCore Control Center',
+                            json=dict(resource_type=guest_type, display_name=name,
                                       description=None, administrative_state='active', row_version=version,
                                       hosted_on=str(host) if host else None))
 
@@ -464,11 +469,14 @@ def test_service_hosting_moves_and_removes_only_manual_hosting(api, monkeypatch)
         assert [host['id'] for host in get(path + '/hosting')['options']] == [str(vm)]
         patch.setattr(access, 'update_scope', lambda _: None)
         assert save(vm, 1).status_code == 403
+        assert client.get(path + '/hosting', base_url=ORIGIN).status_code == 403
 
     first = save(tensor, 1)
     assert first.status_code == 200, first.json
     assert save(vm, 1).status_code == 409
     assert [host['id'] for host in get(path + '/hosts')['items']] == [str(tensor)]
+    reopened = get(path + '/hosting')
+    assert reopened['editable'] and [host['id'] for host in reopened['current']] == [str(tensor)]
     with monkeypatch.context() as patch:
         patch.setattr(access, 'read_scope', lambda _: Resource.id != tensor)
         assert not get(path + '/hosting')['editable']

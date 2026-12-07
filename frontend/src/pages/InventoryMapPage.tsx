@@ -4,6 +4,7 @@ import { useCallback, useId, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { ApiError, errorMessage, isRecord } from '../api/client';
 import type { Resource } from '../api/contracts';
+import { supportsManualHosting } from '../api/contracts';
 import { getInventoryMap, getResource, resourceImageUrl, type InventoryMapData, type MapEdge, type MapRelation, type MapResource } from '../api/inventory';
 import { getChecks, getResourceAvailability, type ResourceAvailability } from '../api/monitoring';
 import { useRemote } from '../api/useRemote';
@@ -57,16 +58,16 @@ interface MapTree {
 }
 
 function treeRelationships(data: InventoryMapData): InventoryMapData {
-  const services = new Set(data.resources.filter(resource => resource.resource_type === 'service').map(resource => resource.id));
-  const serviceHosting = new Map<string, MapEdge>();
+  const applications = new Set(data.resources.filter(resource => supportsManualHosting(resource.resource_type)).map(resource => resource.id));
+  const applicationHosting = new Map<string, MapEdge>();
   for (const edge of data.edges) {
-    if (edge.relation_type === 'hosts' && services.has(edge.child_id) && !serviceHosting.has(edge.child_id)) {
-      serviceHosting.set(edge.child_id, edge);
+    if (edge.relation_type === 'hosts' && applications.has(edge.child_id) && !applicationHosting.has(edge.child_id)) {
+      applicationHosting.set(edge.child_id, edge);
     }
   }
   return {
     resources: data.resources,
-    edges: data.edges.filter(edge => !serviceHosting.has(edge.child_id) || serviceHosting.get(edge.child_id) === edge),
+    edges: data.edges.filter(edge => !applicationHosting.has(edge.child_id) || applicationHosting.get(edge.child_id) === edge),
   };
 }
 

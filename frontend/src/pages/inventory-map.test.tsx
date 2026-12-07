@@ -94,25 +94,26 @@ function setup({ canMonitor = true, readCheck = check, hostsError = false, overv
 }
 
 describe('Mapa do Inventário', () => {
-  it('mostra um serviço ligado à rede uma só vez, sob o host', async () => {
-    const service = { ...resource, id: 'tensor-service', display_name: 'TensorCore Control Center', resource_type: 'service' };
-    setup({ canMonitor: false, overview: {
-      resources: [network, tensor, service],
-      edges: [
-        { parent_id: network.id, child_id: service.id, relation_type: 'connected_to' },
-        { parent_id: network.id, child_id: tensor.id, relation_type: 'connected_to' },
-        { parent_id: tensor.id, child_id: service.id, relation_type: 'hosts' },
-      ],
-    } });
-    renderApp('/inventory/map');
-    const tree = await screen.findByRole('region', { name: 'Inventory relationships' });
-    const lan = await within(tree).findByRole('list', { name: 'Relationships for ppmatrix' });
-    expect(within(lan).queryByRole('button', { name: service.display_name })).toBeNull();
-    await userEvent.click(within(lan).getByRole('button', { name: 'Expand TensorCore' }));
-    const children = within(lan).getByRole('list', { name: 'Relationships for TensorCore' });
-    expect(within(children).getByRole('button', { name: service.display_name })).toHaveTextContent('Hosted');
-    expect(within(tree).getAllByRole('button', { name: service.display_name })).toHaveLength(1);
-  });
+  it.each([['service', 'TensorCore Control Center'], ['container', 'FaceID']] as const)(
+    'mostra %s ligado à rede uma só vez, sob o host', async (kind, name) => {
+      const application = { ...resource, id: 'hosted-fixture', display_name: name, resource_type: kind };
+      setup({ canMonitor: false, overview: {
+        resources: [network, tensor, application],
+        edges: [
+          { parent_id: network.id, child_id: application.id, relation_type: 'connected_to' },
+          { parent_id: network.id, child_id: tensor.id, relation_type: 'connected_to' },
+          { parent_id: tensor.id, child_id: application.id, relation_type: 'hosts' },
+        ],
+      } });
+      renderApp('/inventory/map');
+      const tree = await screen.findByRole('region', { name: 'Inventory relationships' });
+      const lan = await within(tree).findByRole('list', { name: 'Relationships for ppmatrix' });
+      expect(within(lan).queryByRole('button', { name: application.display_name })).toBeNull();
+      await userEvent.click(within(lan).getByRole('button', { name: 'Expand TensorCore' }));
+      const children = within(lan).getByRole('list', { name: 'Relationships for TensorCore' });
+      expect(within(children).getByRole('button', { name: application.display_name })).toHaveTextContent('Hosted');
+      expect(within(tree).getAllByRole('button', { name: application.display_name })).toHaveLength(1);
+    });
 
   it('mostra o ecEng sem alojamento confirmado na vista focada', async () => {
     setup({ overview: { resources: [], edges: [] } });

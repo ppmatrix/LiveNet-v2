@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { ApiError, errorMessage } from '../api/client';
-import { administrativeStates, resourceTypes, SSH_ALIAS } from '../api/contracts';
+import { administrativeStates, resourceTypes, SSH_ALIAS, supportsManualHosting } from '../api/contracts';
 import type { Resource } from '../api/contracts';
 import type { ResourceInput } from '../api/inventory';
 import { createResource, getHostingOptions, getResource, resourceImageUrl, updateResource, validResourceLink } from '../api/inventory';
@@ -37,7 +37,7 @@ export function ResourceForm({ resource, candidateSave, onPendingChange }: { res
   const [aliasError, setAliasError] = useState(false);
   const [state, setState] = useState(resource?.administrative_state || 'active');
   const [hostedOn, setHostedOn] = useState<string | null>();
-  const canEditHosting = resource?.resource_type === 'service' && type === 'service';
+  const canEditHosting = resource !== undefined && supportsManualHosting(resource.resource_type) && supportsManualHosting(type);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [nameError, setNameError] = useState(false);
@@ -100,7 +100,7 @@ export function ResourceForm({ resource, candidateSave, onPendingChange }: { res
               {candidateSave && <option value="">Select a resource type</option>}{Object.entries(resourceTypes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select></div>
           {resource && canEditHosting &&
-            <ServiceHostField id={resource.id} draft={hostedOn} onChange={setHostedOn} />}
+            <ResourceHostField id={resource.id} draft={hostedOn} onChange={setHostedOn} />}
           <div><label htmlFor="resource-description">Description</label>
             <textarea id="resource-description" value={description} onChange={event => setDescription(event.target.value)} rows={4} /></div>
           <div><label htmlFor="resource-form-state">Administrative status</label>
@@ -153,7 +153,7 @@ export function ResourceForm({ resource, candidateSave, onPendingChange }: { res
   </>;
 }
 
-function ServiceHostField({ id, draft, onChange }: {
+function ResourceHostField({ id, draft, onChange }: {
   id: string;
   draft?: string | null;
   onChange: (hostId?: string | null) => void;
@@ -164,8 +164,11 @@ function ServiceHostField({ id, draft, onChange }: {
   if (result.status === 'error') return <ErrorNotice message={errorMessage(result.error)} retry={retry} />;
   const { current, options, editable } = result.data;
   if (!editable) return <div>
-    <p>Hosted on{current.length ? ' · ' + current.map(host => host.display_name).join(', ') : ''}</p>
-    <p className="context-note">This hosting assignment cannot be changed in this form.</p>
+    <label htmlFor="resource-hosted-on">Hosted on</label>
+    <select id="resource-hosted-on" disabled aria-describedby="resource-hosting-note">
+      <option>{current.length ? current.map(host => host.display_name).join(', ') : 'No visible host'}</option>
+    </select>
+    <p className="context-note" id="resource-hosting-note">This hosting assignment cannot be changed in this form.</p>
   </div>;
   const original = current[0]?.id ?? '';
   const hosts = [...options, ...current.filter(host => !options.some(option => option.id === host.id))];

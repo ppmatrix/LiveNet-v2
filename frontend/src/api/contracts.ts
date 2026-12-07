@@ -43,6 +43,10 @@ export const resourceTypes: Readonly<Record<string, string>> = {
   service: 'Service', cluster: 'Cluster', network: 'Network',
 };
 
+export function supportsManualHosting(type: string): boolean {
+  return type === 'service' || type === 'container';
+}
+
 export const administrativeStates: Readonly<Record<string, string>> = {
   active: 'Active', maintenance: 'Under maintenance', disabled: 'Disabled', archived: 'Archived',
 };

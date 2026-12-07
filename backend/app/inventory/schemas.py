@@ -12,6 +12,7 @@ RESOURCE_TYPES = frozenset({
     "physical_host", "virtual_machine", "container", "network_device",
     "storage_device", "iot_device", "service", "cluster", "network",
 })
+MANUAL_HOSTING_TYPES = ("service", "container")
 ADMINISTRATIVE_STATES = frozenset({"active", "maintenance", "disabled", "archived"})
 EDITABLE_STATES = ADMINISTRATIVE_STATES - {"archived"}
 
@@ -107,8 +108,8 @@ def validate_update(payload):
         raise InventoryValidationError("Versão do registo inválida.")
     data = validate_creation({key: value for key, value in payload.items() if key not in {"row_version", "hosted_on"}})
     if "hosted_on" in payload:
-        if data["resource_type"] != "service":
-            raise InventoryValidationError("O alojamento manual está disponível para serviços.")
+        if data["resource_type"] not in MANUAL_HOSTING_TYPES:
+            raise InventoryValidationError("O alojamento manual está disponível para serviços e contentores.")
         host_id = payload["hosted_on"]
         data["hosted_on"] = None if host_id is None else validate_resource_id(host_id)
     if not data["attributes"]:

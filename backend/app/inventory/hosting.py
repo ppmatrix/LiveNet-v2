@@ -1,4 +1,4 @@
-"""Manual service hosting uses the same temporal relations as Proxmox."""
+"""Manual hosting uses the same temporal relations as Proxmox."""
 
 from uuid import uuid4
 
@@ -29,17 +29,17 @@ def lock_hosting(session):
     session.execute(text("SELECT pg_catalog.pg_advisory_xact_lock(:key)"), {"key": RELATION_WRITE_LOCK})
 
 
-def _available_hosts(scope, service_id):
+def _available_hosts(scope, resource_id):
     return select(Resource).where(
-        scope, Resource.id != service_id, Resource.resource_type.in_(HOST_TYPES),
+        scope, Resource.id != resource_id, Resource.resource_type.in_(HOST_TYPES),
         Resource.administrative_state == "active", Resource.archived_at.is_(None),
     )
 
 
-def _current_or_scheduled(session, service_id, now):
+def _current_or_scheduled(session, resource_id, now):
     relation = ResourceRelation
     return session.scalars(select(relation).where(
-        relation.target_resource_id == service_id, relation.relation_type == "hosts",
+        relation.target_resource_id == resource_id, relation.relation_type == "hosts",
         or_(relation.valid_until.is_(None), relation.valid_until > now),
     )).all()
 
@@ -51,24 +51,24 @@ def _editable(rows, visible, now):
     ) and len({row.source_resource_id for row in rows}) <= 1
 
 
-def hosting_options(session, scope, service_id):
+def hosting_options(session, scope, resource_id):
     now = session.scalar(select(func.statement_timestamp()))
-    current = list_hosts(session, scope, service_id, now=now)
-    rows = _current_or_scheduled(session, service_id, now)
-    options = session.scalars(_available_hosts(scope, service_id).order_by(Resource.display_name, Resource.id)).all()
+    current = list_hosts(session, scope, resource_id, now=now)
+    rows = _current_or_scheduled(session, resource_id, now)
+    options = session.scalars(_available_hosts(scope, resource_id).order_by(Resource.display_name, Resource.id)).all()
     return current, options, _editable(rows, {host.id for host in current}, now)
 
 
-def set_host(session, scope, service_id, host_id, identity):
-    # The caller holds the shared relation lock and has version-checked the service.
+def set_host(session, scope, resource_id, host_id, identity):
+    # The caller holds the shared relation lock and has version-checked the resource.
     if host_id is not None:
-        host = session.scalar(_available_hosts(scope, service_id).where(Resource.id == host_id).with_for_update())
+        host = session.scalar(_available_hosts(scope, resource_id).where(Resource.id == host_id).with_for_update())
         if host is None:
             raise InvalidHost()
 
     now = session.scalar(select(func.clock_timestamp()))
-    rows = _current_or_scheduled(session, service_id, now)
-    current = list_hosts(session, scope, service_id, now=now)
+    rows = _current_or_scheduled(session, resource_id, now)
+    current = list_hosts(session, scope, resource_id, now=now)
     if not _editable(rows, {host.id for host in current}, now):
         raise HostingConflict()
     if (rows[0].source_resource_id if rows else None) == host_id:
@@ -79,7 +79,7 @@ def set_host(session, scope, service_id, host_id, identity):
         # Follow outgoing hosting edges, including future links. UNION also
         # terminates if older inventory data already contains a cycle.
         descendants = select(relation.target_resource_id.label("id")).where(
-            relation.source_resource_id == service_id, relation.relation_type == "hosts",
+            relation.source_resource_id == resource_id, relation.relation_type == "hosts",
             or_(relation.valid_until.is_(None), relation.valid_until > now),
         ).cte("hosting_descendants", recursive=True)
         descendants = descendants.union(select(relation.target_resource_id).join(
@@ -95,13 +95,13 @@ def set_host(session, scope, service_id, host_id, identity):
         row.valid_until = row.updated_at = now
     if host_id is not None:
         session.add(relation(
-            id=uuid4(), source_resource_id=host_id, target_resource_id=service_id,
+            id=uuid4(), source_resource_id=host_id, target_resource_id=resource_id,
             relation_type="hosts", source_type="manual", valid_from=now, created_at=now, updated_at=now,
             evidence={"method": "portal_confirmation", "approved_by": str(identity.actor_id)},
         ))
     record_audit_event(
         session, actor_type=identity.actor_type, actor_id=identity.actor_id,
-        action="inventory.service_host.updated", entity_type="inventory.resource", entity_id=service_id,
+        action="inventory.hosting.updated", entity_type="inventory.resource", entity_id=resource_id,
         outcome="success", changes={
             "host_id": str(host_id) if host_id else None,
             "closed_relation_ids": [str(row.id) for row in rows],

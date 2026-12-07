@@ -8,7 +8,7 @@ resource_type, administrative_state and an exact name filter. It returns items/t
 GET /resources/<id> hides nonexistent and unauthorized rows behind the same 404.
 POST /resources returns the resource and Location after resource + audit commit.
 PATCH /resources/<id> accepts editable fields and row_version, plus optional
-hosted_on for services, in JSON or with a multipart image update. A stale
+hosted_on for services and containers, in JSON or with a multipart image update. A stale
 version returns 409. Archive/unarchive is excluded. Editing requires a SQL scope.
 Input errors use 400/415, missing identity 401, denied permission 403, and internal
 failures a sanitized 500. No mutation retry or idempotent POST is implemented;
@@ -31,7 +31,7 @@ from app.inventory import hosting, network_links, service
 from app.inventory.images import IMAGE_ATTRIBUTE, MAX_UPLOAD_BYTES, InvalidImage, encode_image
 from app.inventory.models import Resource
 from app.inventory.schemas import (
-    InventoryValidationError, serialize_resource, validate_creation,
+    MANUAL_HOSTING_TYPES, InventoryValidationError, serialize_resource, validate_creation,
     validate_query, validate_resource_id, validate_update,
 )
 
@@ -253,7 +253,7 @@ def get_hosting_options(resource_id):
     edit_scope = _update_scope(dependencies, identity)
     identifier = validate_resource_id(resource_id)
     with dependencies.open_session() as session, session.begin():
-        resource = service.get_resource(session, and_(scope, edit_scope, Resource.resource_type == "service"), identifier)
+        resource = service.get_resource(session, and_(scope, edit_scope, Resource.resource_type.in_(MANUAL_HOSTING_TYPES)), identifier)
         if resource is None:
             raise InventoryHTTPError(404, "not_found", "Recurso não encontrado.")
         if resource.archived_at is not None or resource.administrative_state == "archived":
@@ -436,7 +436,7 @@ def update_resource(resource_id):
     edit_hosting = "hosted_on" in data
     if edit_hosting:
         read_scope = _read_scope(dependencies, identity)
-        scope = and_(scope, read_scope, Resource.resource_type == "service")
+        scope = and_(scope, read_scope, Resource.resource_type.in_(MANUAL_HOSTING_TYPES))
     with dependencies.open_session() as session:
         with session.begin():
             if edit_hosting:

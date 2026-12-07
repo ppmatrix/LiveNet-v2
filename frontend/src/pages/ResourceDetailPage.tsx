@@ -16,6 +16,7 @@ import { ResourceAvailabilitySection } from '../components/ResourceAvailabilityS
 import { ResourceProxmoxSection } from '../components/ResourceProxmoxSection';
 import { ResourceIdentifiersSection } from '../components/ResourceIdentifiersSection';
 import type { Resource } from '../api/contracts';
+import { supportsManualHosting } from '../api/contracts';
 
 function resourceIdentity(id:string) {
   const value=id.toLowerCase().replace(/^urn:uuid:/,'').replace(/[{}-]/g,'');
@@ -70,7 +71,7 @@ function ResourceDetailView({resourceId}:{resourceId:string}) {
         <dl>
         <div><dt>Identifier</dt><dd className="identifier">{resource.id}</dd></div>
         <div><dt>Resource type</dt><dd><ResourceKind value={resource.resource_type} /></dd></div>
-        {resource.resource_type === 'service' && <ServiceHosts resourceId={resource.id} />}
+        {supportsManualHosting(resource.resource_type) && <ResourceHosts resourceId={resource.id} />}
         <div><dt>Administrative status</dt><dd><ResourceState value={resource.administrative_state} /></dd></div>
         <div><dt>Description</dt><dd className="preserve-lines">{resource.description || 'No description.'}</dd></div>
         <div><dt>Notes</dt><dd className="preserve-lines">{resource.notes || 'Sem notas.'}</dd></div>
@@ -101,7 +102,7 @@ function ResourceDetailView({resourceId}:{resourceId:string}) {
   </>;
 }
 
-function ServiceHosts({ resourceId }: { resourceId: string }) {
+function ResourceHosts({ resourceId }: { resourceId: string }) {
   const load = useCallback((signal: AbortSignal) => getResourceHosts(resourceId, signal), [resourceId]);
   const { result, retry } = useRemote(load);
   return <div><dt>Hosted on</dt><dd>
