@@ -53,7 +53,7 @@ def _editable(rows, visible, now):
 
 def hosting_options(session, scope, resource_id):
     now = session.scalar(select(func.statement_timestamp()))
-    current = list_hosts(session, scope, resource_id, now=now)
+    current = [host for host, _ in list_hosts(session, scope, resource_id, now=now)]
     rows = _current_or_scheduled(session, resource_id, now)
     options = session.scalars(_available_hosts(scope, resource_id).order_by(Resource.display_name, Resource.id)).all()
     return current, options, _editable(rows, {host.id for host in current}, now)
@@ -68,7 +68,7 @@ def set_host(session, scope, resource_id, host_id, identity):
 
     now = session.scalar(select(func.clock_timestamp()))
     rows = _current_or_scheduled(session, resource_id, now)
-    current = list_hosts(session, scope, resource_id, now=now)
+    current = [host for host, _ in list_hosts(session, scope, resource_id, now=now)]
     if not _editable(rows, {host.id for host in current}, now):
         raise HostingConflict()
     if (rows[0].source_resource_id if rows else None) == host_id:

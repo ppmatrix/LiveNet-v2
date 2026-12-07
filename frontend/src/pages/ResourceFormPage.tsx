@@ -5,10 +5,11 @@ import { ApiError, errorMessage } from '../api/client';
 import { administrativeStates, resourceTypes, SSH_ALIAS, supportsManualHosting } from '../api/contracts';
 import type { Resource } from '../api/contracts';
 import type { ResourceInput } from '../api/inventory';
-import { createResource, getHostingOptions, getResource, resourceImageUrl, updateResource, validResourceLink } from '../api/inventory';
+import { createResource, getResource, resourceImageUrl, updateResource, validResourceLink } from '../api/inventory';
 import { useRemote } from '../api/useRemote';
 import { useSession } from '../auth/SessionProvider';
 import { ErrorNotice, Loading } from '../components/Feedback';
+import { ResourceHostField } from '../components/ResourceHosting';
 
 export function ResourceForm({ resource, candidateSave, onPendingChange }: { resource?: Resource; candidateSave?: (data: ResourceInput) => Promise<Resource>; onPendingChange?: (pending: boolean) => void }) {
   const navigate = useNavigate();
@@ -151,40 +152,6 @@ export function ResourceForm({ resource, candidateSave, onPendingChange }: { res
       </form>
     </section>
   </>;
-}
-
-function ResourceHostField({ id, draft, onChange }: {
-  id: string;
-  draft?: string | null;
-  onChange: (hostId?: string | null) => void;
-}) {
-  const load = useCallback((signal: AbortSignal) => getHostingOptions(id, signal), [id]);
-  const { result, retry } = useRemote(load);
-  if (result.status === 'loading') return <Loading label="Loading hosting…" />;
-  if (result.status === 'error') return <ErrorNotice message={errorMessage(result.error)} retry={retry} />;
-  const { current, options, editable } = result.data;
-  if (!editable) return <div>
-    <label htmlFor="resource-hosted-on">Hosted on</label>
-    <select id="resource-hosted-on" disabled aria-describedby="resource-hosting-note">
-      <option>{current.length ? current.map(host => host.display_name).join(', ') : 'No visible host'}</option>
-    </select>
-    <p className="context-note" id="resource-hosting-note">This hosting assignment cannot be changed in this form.</p>
-  </div>;
-  const original = current[0]?.id ?? '';
-  const hosts = [...options, ...current.filter(host => !options.some(option => option.id === host.id))];
-  return <div>
-    <label htmlFor="resource-hosted-on">Hosted on</label>
-    <select id="resource-hosted-on" value={draft === undefined ? original : draft ?? ''}
-      onChange={event => {
-        const hostId = event.target.value;
-        onChange(hostId === original ? undefined : hostId || null);
-      }}>
-      <option value="">No host</option>
-      {hosts.map(host => <option key={host.id} value={host.id}>
-        {host.display_name} ({resourceTypes[host.resource_type] ?? host.resource_type})
-      </option>)}
-    </select>
-  </div>;
 }
 
 export function ResourceCreatePage() {

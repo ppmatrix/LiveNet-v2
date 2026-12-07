@@ -235,6 +235,7 @@ pre { margin: 0; padding: 18px; background: #f4f7f3; overflow-x: auto; white-spa
 .inventory-map-availability li { padding: 12px; border: 1px solid #dee6e2; border-radius: 6px; }
 .inventory-map-check, .inventory-map-pages { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
 .inventory-map-pages { margin-top: 12px; }
+.hosting-fields { border: 0; margin: 0; padding: 0; min-width: 0; }
 .resource-network-list { padding: 0; list-style: none; }
 .resource-network-list li { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-bottom: .45rem; }
 .resource-title { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; margin-bottom: 12px; }

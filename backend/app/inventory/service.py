@@ -111,7 +111,7 @@ def list_hosts(session, scope, resource_id, *, now=None):
     if now is None:
         now = func.statement_timestamp()
     hosts = (
-        _scoped_query(scope)
+        _scoped_query(scope).add_columns(relation.source_type)
         .join(relation, relation.source_resource_id == Resource.id)
         .where(
             target_visible,
@@ -121,7 +121,11 @@ def list_hosts(session, scope, resource_id, *, now=None):
         )
         .order_by(Resource.display_name, Resource.id)
     )
-    return session.scalars(hosts).unique().all()
+    by_host = {}
+    for host, source in session.execute(hosts):
+        _, sources = by_host.setdefault(host.id, (host, set()))
+        sources.add(source)
+    return list(by_host.values())
 
 
 def create_resource(session, data, identity):

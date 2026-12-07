@@ -474,7 +474,9 @@ def test_application_hosting_moves_and_removes_only_manual_hosting(api, monkeypa
     first = save(tensor, 1)
     assert first.status_code == 200, first.json
     assert save(vm, 1).status_code == 409
-    assert [host['id'] for host in get(path + '/hosts')['items']] == [str(tensor)]
+    items = get(path + '/hosts')['items']
+    assert [host['id'] for host in items] == [str(tensor)]
+    assert items[0]['managed_by_proxmox'] is False
     reopened = get(path + '/hosting')
     assert reopened['editable'] and [host['id'] for host in reopened['current']] == [str(tensor)]
     with monkeypatch.context() as patch:
@@ -513,4 +515,6 @@ def test_application_hosting_moves_and_removes_only_manual_hosting(api, monkeypa
             VALUES(gen_random_uuid(),:vm,:guest,'hosts','proxmox',now())""", vm=vm, guest=guest)
     assert not get(path + '/hosting')['editable']
     assert save(None, 4).status_code == 409
-    assert [host['id'] for host in get(path + '/hosts')['items']] == [str(vm)]
+    items = get(path + '/hosts')['items']
+    assert [host['id'] for host in items] == [str(vm)]
+    assert items[0]['managed_by_proxmox'] is True

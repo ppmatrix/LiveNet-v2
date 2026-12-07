@@ -242,7 +242,10 @@ def list_resource_hosts(resource_id):
         with session.begin():
             if service.get_resource(session, scope, identifier) is None:
                 raise InventoryHTTPError(404, "not_found", "Recurso não encontrado.")
-            items = [serialize_resource(host) for host in service.list_hosts(session, scope, identifier)]
+            items = [
+                dict(serialize_resource(host), managed_by_proxmox="proxmox" in sources)
+                for host, sources in service.list_hosts(session, scope, identifier)
+            ]
     return jsonify(items=items)
 
 

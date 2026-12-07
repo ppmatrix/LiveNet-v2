@@ -19,7 +19,7 @@ function http(handler:Handler,roles=editor,identifiers=[identifier],
     if(url.pathname.endsWith('/auth/me'))return json({user:{...user,roles}});
     if(url.pathname.endsWith('/auth/csrf'))return json({csrf_token:'monitoring-csrf'});
     if(url.pathname.endsWith('/inventory/resources/'+resource.id))return json(resource);
-    if(url.pathname.endsWith('/networks')||url.pathname.endsWith('/monitoring/resource-availability'))return json({items:[]});
+    if(url.pathname.endsWith('/networks')||url.pathname.endsWith('/hosts')||url.pathname.endsWith('/monitoring/resource-availability'))return json({items:[]});
   if(url.pathname.endsWith('/identifiers'))return json({...page(identifiers.map(i=>({...i,resource_id:url.pathname.split('/').at(-2)}))),resource_row_version:1});
     if(url.pathname.endsWith('/history'))return json({resource_id:resource.id,...page()});
     if(url.pathname.endsWith('/target-authorization')&&!options.method)return status(url);

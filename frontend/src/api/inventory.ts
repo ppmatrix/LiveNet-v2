@@ -94,10 +94,19 @@ export async function getResource(id: string, signal?: AbortSignal): Promise<Res
   return parseResource(await request('/inventory/resources/' + encodeURIComponent(id), { signal }));
 }
 
-export async function getResourceHosts(id: string, signal: AbortSignal): Promise<Resource[]> {
-  const data = await request('/inventory/resources/' + encodeURIComponent(id) + '/hosts', { signal });
+interface ResourceHost extends Resource {
+  managed_by_proxmox: boolean;
+}
+
+export async function getResourceHosts(id: string, signal: AbortSignal): Promise<ResourceHost[]> {
+  const data = await request(resourcePath(id) + '/hosts', { signal });
   if (!isRecord(data) || !Array.isArray(data.items)) return invalidResponse();
-  return data.items.map(parseResource);
+  return data.items.map(item => {
+    if (!isRecord(item) || (item.managed_by_proxmox !== undefined && typeof item.managed_by_proxmox !== 'boolean')) {
+      return invalidResponse();
+    }
+    return { ...parseResource(item), managed_by_proxmox: item.managed_by_proxmox === true };
+  });
 }
 
 export async function getHostingOptions(id: string, signal: AbortSignal) {

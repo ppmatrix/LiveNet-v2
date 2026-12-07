@@ -1,10 +1,10 @@
 import { ResourceKind } from '../components/ResourceKind';
-import { useCallback, useState } from 'react';
+import { useCallback, useId, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { ApiError, errorMessage, invalidResponse } from '../api/client';
 import { ResourceSshActions } from '../components/ResourceSshActions';
 import { getResourceAvailability, MONITORING_REFRESH_MS } from '../api/monitoring';
-import { getResource, getResourceHosts, resourceImageUrl } from '../api/inventory';
+import { getResource, resourceImageUrl } from '../api/inventory';
 import { useRemote } from '../api/useRemote';
 import { ErrorNotice, Loading } from '../components/Feedback';
 import { formatDate, ResourceState } from '../components/ResourceState';
@@ -12,6 +12,7 @@ import { useSession } from '../auth/SessionProvider';
 import { ResourceDiscoverySection } from '../components/ResourceDiscoverySection';
 import { AvailabilityIndicator, availabilityUnconfirmed, resourceAvailability } from '../components/AvailabilityIndicator';
 import { ResourceNetworks } from '../components/ResourceNetworks';
+import { ResourceHosting } from '../components/ResourceHosting';
 import { ResourceAvailabilitySection } from '../components/ResourceAvailabilitySection';
 import { ResourceProxmoxSection } from '../components/ResourceProxmoxSection';
 import { ResourceIdentifiersSection } from '../components/ResourceIdentifiersSection';
@@ -32,18 +33,21 @@ export function ResourceDetailPage() {
 
 function ResourceDetailView({resourceId}:{resourceId:string}) {
   const { session } = useSession();
+  const linksHeading = useId();
   const [identifiersRevision,setIdentifiersRevision] = useState(0);
   const [snapshot,setSnapshot] = useState<Resource|null>(null);
   const load = useCallback(async (signal: AbortSignal) => {
     const data=await getResource(resourceId,signal);
     if(resourceIdentity(data.id)!==resourceIdentity(resourceId))return invalidResponse();
-    if(!signal.aborted)setSnapshot(data);
+    if (!signal.aborted) setSnapshot(current => current && current.row_version > data.row_version ? current : data);
     return data;
   }, [resourceId]);
   const { result, retry } = useRemote(load);
   const accessDenied=result.status==='error'&&result.error instanceof ApiError&&[401,403,404].includes(result.error.status);
-  const resource = accessDenied?null:result.status === 'success'?result.data:snapshot;
+  const resource = accessDenied ? null : snapshot;
   const refreshing=result.status!=='success';
+  const canEdit = !refreshing && !!resource && resource.administrative_state !== 'archived'
+    && !resource.archived_at && session.user?.roles.includes('inventory_editor') === true;
   function identifiersChanged() {
     setIdentifiersRevision(value => value + 1);
     retry();
@@ -60,7 +64,7 @@ function ResourceDetailView({resourceId}:{resourceId:string}) {
     </div>
       <p className="muted">Identity and administrative information.</p></div>
       {resource && <div className="page-actions"><ResourceState value={resource.administrative_state} />
-        {!refreshing && session.user?.roles.includes('inventory_editor') && resource.administrative_state !== 'archived' && !resource.archived_at
+        {canEdit
           && <Link className="button" to={'/inventory/' + encodeURIComponent(resource.id) + '/edit'}>Edit</Link>}</div>}</div>
     {result.status === 'loading' && <section className="surface"><Loading label="Loading resource…" /></section>}
     {result.status === 'error' && <ErrorNotice message={errorMessage(result.error)}
@@ -71,7 +75,6 @@ function ResourceDetailView({resourceId}:{resourceId:string}) {
         <dl>
         <div><dt>Identifier</dt><dd className="identifier">{resource.id}</dd></div>
         <div><dt>Resource type</dt><dd><ResourceKind value={resource.resource_type} /></dd></div>
-        {supportsManualHosting(resource.resource_type) && <ResourceHosts resourceId={resource.id} />}
         <div><dt>Administrative status</dt><dd><ResourceState value={resource.administrative_state} /></dd></div>
         <div><dt>Description</dt><dd className="preserve-lines">{resource.description || 'No description.'}</dd></div>
         <div><dt>Notes</dt><dd className="preserve-lines">{resource.notes || 'Sem notas.'}</dd></div>
@@ -85,9 +88,15 @@ function ResourceDetailView({resourceId}:{resourceId:string}) {
       </dl></section>
       {resource.resource_type === 'virtual_machine' && result.status === 'success' &&
         <ResourceProxmoxSection key={resource.id} resourceId={resource.id} />}
-      {resource.resource_type !== 'network' && <ResourceNetworks resourceId={resource.id}
-        canEdit={!refreshing && resource.administrative_state === 'active' && !resource.archived_at &&
-          (session.user?.roles.includes('inventory_editor') ?? false)} />}
+      {resource.resource_type !== 'network' && <section className="surface detail-panel attributes-panel" aria-labelledby={linksHeading}>
+        <h2 id={linksHeading}>Hosts &amp; networks</h2>
+        <ResourceHosting resource={resource} canEdit={canEdit && supportsManualHosting(resource.resource_type)}
+          onSaved={saved => {
+            setSnapshot(current => current && current.row_version > saved.row_version ? current : saved);
+            setIdentifiersRevision(value => value + 1);
+          }} />
+        <ResourceNetworks resourceId={resource.id} canEdit={canEdit && resource.administrative_state === 'active'} />
+      </section>}
       <ResourceDiscoverySection key={resource.id} resourceId={resource.id}/>
       <ResourceIdentifiersSection key={'identifiers-'+resource.id} resourceId={resource.id}
         archived={resource.administrative_state==='archived'||!!resource.archived_at} resourceRefreshing={refreshing} revision={identifiersRevision} onChanged={identifiersChanged}/>
@@ -101,21 +110,6 @@ function ResourceDetailView({resourceId}:{resourceId:string}) {
     <p className="context-note">Availability is tracked separately from administrative status.</p>
   </>;
 }
-
-function ResourceHosts({ resourceId }: { resourceId: string }) {
-  const load = useCallback((signal: AbortSignal) => getResourceHosts(resourceId, signal), [resourceId]);
-  const { result, retry } = useRemote(load);
-  return <div><dt>Hosted on</dt><dd>
-    {result.status === 'loading' && <Loading label="Loading hosting…" />}
-    {result.status === 'error' && <ErrorNotice message={errorMessage(result.error)} retry={retry} />}
-    {result.status === 'success' && (result.data.length === 0 ? 'No visible host.' :
-      result.data.map((host, index) => <span key={host.id}>
-        {index > 0 && ', '}
-        <Link to={'/inventory/' + encodeURIComponent(host.id)}>{host.display_name}</Link>
-      </span>))}
-  </dd></div>;
-}
-
 
 function ResourceHeaderAvailability({ resourceId }: { resourceId: string }) {
   const load = useCallback((signal: AbortSignal) => getResourceAvailability(signal,resourceId), [resourceId]);

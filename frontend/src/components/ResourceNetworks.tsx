@@ -12,8 +12,8 @@ export function ResourceNetworks({ resourceId, canEdit }: { resourceId: string; 
   const { result, retry } = useRemote(load);
   const [dialog, setDialog] = useState<{ previous?: NetworkLink }>();
   const heading = useId();
-  return <section className="surface detail-panel attributes-panel" aria-labelledby={heading}>
-    <h2 id={heading}>Networks</h2>
+  return <section aria-labelledby={heading}>
+    <h3 id={heading}>Networks</h3>
     {result.status === 'loading' && <Loading label="Loading network links…" />}
     {result.status === 'error' && <p>
       Could not confirm network links. <button type="button" className="button button-secondary"

@@ -43,7 +43,7 @@ function setup({ connected=false, editor=true, monitoring=true }={}) {
       }
       return json({items:link?[{id:link.id,display_name:link.display_name,editable:true}]:[]});
     }
-    if(url.pathname.endsWith('/networks'))return json({items:[]});
+    if(url.pathname.endsWith('/networks') || url.pathname.endsWith('/hosts'))return json({items:[]});
     const selected=resources.find(item=>url.pathname===inventory+'/'+item.id);
     return selected?json(selected):failure(404,'not_found');
   });
@@ -55,6 +55,54 @@ async function panel() {
 }
 
 describe('Ligações à rede e disponibilidade na ficha',()=>{
+  it('mostra o host e guarda a alteração pela ficha sem modificar a rede', async () => {
+    const cbs = { ...resource, display_name: 'CBS', resource_type: 'service' };
+    const vm = { ...resource, id: 'test-vm', display_name: 'VM DEV', resource_type: 'virtual_machine' };
+    const path = inventory + '/' + cbs.id;
+    let current: typeof resource | undefined = tensor;
+    let version = cbs.row_version;
+    const writes: unknown[] = [];
+    mockHttp((url, options) => {
+      if (url.pathname.endsWith('/auth/me')) return json({ user: { ...user, roles: ['inventory_editor'] } });
+      if (url.pathname.endsWith('/auth/csrf')) return json({ csrf_token: 'inventory-csrf' });
+      if (url.pathname === path + '/hosts') return json({ items: current ? [current] : [] });
+      if (url.pathname === path + '/hosting') return json({ current: current ? [current] : [], options: [tensor, vm], editable: true });
+      if (url.pathname === path + '/networks') return json({ items: [{ id: lan.id, display_name: lan.display_name, editable: true }] });
+      if (url.pathname.endsWith('/identifiers')) return json({ ...page([]), resource_row_version: version });
+      if (url.pathname.endsWith('/history')) return emptyDiscoveryHistory(url);
+      if (url.pathname === path) {
+        if (options.method === 'PATCH') {
+          const data = JSON.parse(String(options.body));
+          writes.push(data);
+          current = [tensor, vm].find(host => host.id === data.hosted_on);
+          version += 1;
+        }
+        return json({ ...cbs, row_version: version });
+      }
+      return failure(404, 'not_found');
+    });
+
+    renderApp('/inventory/' + cbs.id);
+    const links = within(await screen.findByRole('region', { name: 'Hosts & networks' }));
+    const hosting = within(links.getByRole('region', { name: 'Hosted on' }));
+    const networks = within(links.getByRole('region', { name: 'Networks' }));
+    const actor = userEvent.setup();
+    expect(await hosting.findByRole('link', { name: 'TensorCore' })).toHaveAttribute('href', '/inventory/' + tensor.id);
+    await actor.click(hosting.getByRole('button', { name: 'Change host' }));
+    await actor.selectOptions(await hosting.findByLabelText('Host'), vm.id);
+    await actor.click(hosting.getByRole('button', { name: 'Save hosting' }));
+    expect(await hosting.findByRole('link', { name: 'VM DEV' })).toHaveAttribute('href', '/inventory/' + vm.id);
+    await actor.click(hosting.getByRole('button', { name: 'Change host' }));
+    await actor.selectOptions(await hosting.findByLabelText('Host'), '');
+    await actor.click(hosting.getByRole('button', { name: 'Save hosting' }));
+    expect(await hosting.findByRole('button', { name: 'Set host' })).toBeVisible();
+    expect(networks.getByRole('link', { name: 'ppmatrix' })).toBeVisible();
+    expect(writes).toEqual([
+      expect.objectContaining({ hosted_on: vm.id, row_version: 1 }),
+      expect.objectContaining({ hosted_on: null, row_version: 2 }),
+    ]);
+  });
+
   it('liga TensorCore a ppmatrix e mostra-o no Mapa ao lado do Proxmox',async()=>{
     const writes=setup();
     renderApp('/inventory/'+tensor.id);
