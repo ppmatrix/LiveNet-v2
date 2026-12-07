@@ -273,3 +273,52 @@ pre { margin: 0; padding: 18px; background: #f4f7f3; overflow-x: auto; white-spa
 .inventory-map-controls { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .inventory-map-node:has(.inventory-tree-thumbnail) { grid-template-columns: minmax(0, 1fr) 44px; column-gap: 8px; }
 .inventory-tree-thumbnail { grid-column: 2; grid-row: 1 / span 2; width: 44px; height: 34px; object-fit: contain; align-self: center; }
+
+.dashboard-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 238px), 1fr));
+  gap: 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dashboard-grid > li { min-width: 0; }
+.dashboard-card {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  border: 1px solid #d5e0dc;
+  border-radius: 9px;
+  background: white;
+}
+.dashboard-app-link { color: #20373d; text-decoration: none; }
+.dashboard-app-link:hover { color: #124e43; border-color: #75a797; box-shadow: 0 2px 9px #102f3512; }
+.dashboard-app-link:focus-visible { outline-offset: 3px; }
+.dashboard-card-art {
+  display: flex;
+  min-height: 80px;
+  justify-content: space-between;
+  align-items: flex-start;
+  padding: 16px;
+  border-radius: 8px 8px 0 0;
+  background: #eaf3ef;
+  color: #235d51;
+}
+.dashboard-card-art img, .dashboard-card-placeholder {
+  inline-size: 48px;
+  block-size: 48px;
+  border-radius: 7px;
+  background: white;
+}
+.dashboard-card-art img { object-fit: contain; }
+.dashboard-card-placeholder { display: grid; place-items: center; font-size: 1.6rem; }
+.dashboard-card-external { display: grid; place-items: center; padding: 4px; }
+.dashboard-card-content { display: flex; flex: 1; flex-direction: column; padding: 16px; }
+.dashboard-card-content h2 { margin: 0 0 8px; overflow-wrap: anywhere; }
+.dashboard-card-details { display: flex; flex: 1; flex-direction: column; }
+.dashboard-card-relation { margin: 0 0 12px; color: #516a68; overflow-wrap: anywhere; }
+.dashboard-card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: auto; }
+.dashboard-card-editing { cursor: grab; }
+.dashboard-card-editing[data-drop-target] { outline: 2px solid #237d69; outline-offset: 2px; }
+.dashboard-card-controls { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 16px 16px; }
+.dashboard-card-controls .button { flex: 1; }

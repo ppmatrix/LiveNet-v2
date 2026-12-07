@@ -240,7 +240,7 @@ describe('Mapa do Inventário', () => {
 
   it('mantém os ramos ao alternar entre o Mapa e a lista', async () => {
     setup({ canMonitor: false });
-    renderApp('/');
+    renderApp('/inventory/map');
     await screen.findByRole('heading', { name: 'Inventory Map' });
     const main = within(screen.getByRole('main'));
     const sidebar = within(screen.getByRole('navigation', { name: 'Main navigation' }));

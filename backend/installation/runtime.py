@@ -112,7 +112,7 @@ def create_standard_app(config_file, *, rollback=False, frontend_dist=None):
     @app.get('/<path:path>')
     def frontend(path=''):
         if path=='api' or path.startswith('api/'):abort(404)
-        if path in {'','login','login/','inventory','inventory/','monitoring','monitoring/','alerts','alerts/','admin','admin/'} or path.startswith('inventory/') or path=='discovery' or path.startswith('discovery/'):
+        if path in {'','login','login/','dashboard','dashboard/','inventory','inventory/','monitoring','monitoring/','alerts','alerts/','admin','admin/'} or path.startswith('inventory/') or path=='discovery' or path.startswith('discovery/'):
             response=send_from_directory(dist,'index.html')
             response.headers['Cache-Control']='no-store'
             return response

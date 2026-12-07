@@ -55,7 +55,7 @@ def validate_creation(payload):
 
 
 def _validate_details(payload):
-    details = {LINK_ATTRIBUTE: _validate_link(payload["link"])} if "link" in payload else {}
+    details = {LINK_ATTRIBUTE: validate_resource_link(payload["link"])} if "link" in payload else {}
     for key in DETAIL_FIELDS:
         if key not in payload:
             continue
@@ -77,7 +77,7 @@ def _validate_details(payload):
     return details
 
 
-def _validate_link(value):
+def validate_resource_link(value):
     if value is None:
         return None
     if isinstance(value, str):

@@ -5,7 +5,7 @@ import { ApiError, errorMessage, isAbort } from '../api/client';
 import type { User } from '../api/contracts';
 
 type SessionState =
-  | { status: 'loading'; user: null; error: null }
+  | { status: 'loading' | 'signed_out'; user: null; error: null }
   | { status: 'authenticated'; user: User; error: string | null }
   | { status: 'unauthenticated' | 'error'; user: null; error: string | null };
 
@@ -82,7 +82,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     try {
       // Get a fresh token bound to the current session; never reuse pre-login CSRF.
       await postLogout(await getCsrf());
-      if (sequence.current === run) setSession({ status: 'unauthenticated', user: null, error: null });
+      if (sequence.current === run) setSession({ status: 'signed_out', user: null, error: null });
     } catch (error) {
       if (sequence.current === run) {
         if (error instanceof ApiError && error.status === 401) expire();

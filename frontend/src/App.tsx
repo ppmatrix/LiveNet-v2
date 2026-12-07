@@ -2,6 +2,7 @@ import { Icon } from './components/Icon';
 import { Link, Navigate, Route, Routes } from 'react-router';
 import { DiscoveryPage,DiscoveryJobPage,DiscoveryCandidatePage } from './pages/DiscoveryPage';
 import { RequireSession } from './auth/RequireSession';
+import { DashboardPage } from './pages/DashboardPage';
 import { AppLayout } from './layout/AppLayout';
 import { LoginPage } from './pages/LoginPage';
 import { MonitoringPage } from './pages/MonitoringPage';
@@ -18,7 +19,8 @@ export function App() {
     <Route path="/login" element={<LoginPage />} />
     <Route element={<RequireSession />}>
       <Route element={<AppLayout />}>
-        <Route index element={<Navigate to="/inventory/map" replace />} />
+        <Route index element={<Navigate to="/dashboard" replace />} />
+        <Route path="/dashboard" element={<DashboardPage />} />
         <Route path="/discovery" element={<DiscoveryPage />} />
         <Route path="/discovery/jobs/:jobId" element={<DiscoveryJobPage />} />
         <Route path="/discovery/candidates/:candidateId" element={<DiscoveryCandidatePage />} />

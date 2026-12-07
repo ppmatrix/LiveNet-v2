@@ -16,7 +16,7 @@ export function LoginPage() {
   if (session.status === 'authenticated') {
     const state: unknown = location.state;
     const target = isRecord(state) && typeof state.from === 'string'
-      && /^\/(?:inventory|discovery|monitoring|alerts|admin)(?:[/?#]|$)/.test(state.from) ? state.from : '/inventory/map';
+      && /^\/(?:dashboard|inventory|discovery|monitoring|alerts|admin)(?:[/?#]|$)/.test(state.from) ? state.from : '/dashboard';
     return <Navigate to={target} replace />;
   }
   async function submit(event: FormEvent<HTMLFormElement>) {

@@ -229,7 +229,7 @@ export async function approveProxmoxCandidates(items: ProxmoxGuestApproval[], to
   return { items: approvals, topology: parseTopologyResult(data.topology) };
 }
 
-export type MapResource = Pick<Resource, 'id' | 'display_name' | 'resource_type' | 'manual_power' | 'has_image'>;
+export type MapResource = Pick<Resource, 'id' | 'display_name' | 'resource_type' | 'manual_power' | 'has_image' | 'link'>;
 export type MapRelation = 'hosts' | 'member_of' | 'connected_to';
 export interface MapEdge {
   parent_id: string;
@@ -249,7 +249,8 @@ export async function getInventoryMap(signal?: AbortSignal): Promise<InventoryMa
         || typeof resource.display_name !== 'string' || typeof resource.resource_type !== 'string'
         || (resource.has_image !== undefined && typeof resource.has_image !== 'boolean')) return invalidResponse();
     return { id: resource.id, display_name: resource.display_name, resource_type: resource.resource_type,
-      manual_power: manualPower(resource.manual_power), has_image: resource.has_image === true };
+      manual_power: manualPower(resource.manual_power), has_image: resource.has_image === true,
+      link: typeof resource.link === 'string' && validResourceLink(resource.link) ? resource.link : null };
   });
   const ids = new Set(resources.map(resource => resource.id));
   const edges: MapEdge[] = data.edges.map(edge => {

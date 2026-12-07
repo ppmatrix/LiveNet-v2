@@ -4,7 +4,7 @@ import { NavLink, Outlet, useLocation } from 'react-router';
 import { useSession } from '../auth/SessionProvider';
 import { ErrorNotice } from '../components/Feedback';
 
-const areaNames: Record<string, string> = { monitoring: 'Monitoring', discovery: 'Discovery', alerts: 'Alerts and Events', admin: 'Administration' };
+const areaNames: Record<string, string> = { dashboard: 'Dashboard', monitoring: 'Monitoring', discovery: 'Discovery', alerts: 'Alerts and Events', admin: 'Administration' };
 
 export function AppLayout() {
   const { session, pending, logout } = useSession();
@@ -16,6 +16,7 @@ export function AppLayout() {
       <Brand />
       <p className="nav-label">WORKSPACE</p>
       <nav aria-label="Main navigation">
+        <NavLink to="/dashboard"><Icon name="dashboard" /> Dashboard</NavLink>
         <NavLink to="/inventory/map"><Icon name="map" /> Map</NavLink>
         <NavLink to="/discovery"><Icon name="discovery" /> Discovery</NavLink>
         <NavLink to="/monitoring"><Icon name="monitoring" /> Monitoring</NavLink>

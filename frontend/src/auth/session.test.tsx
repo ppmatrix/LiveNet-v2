@@ -5,11 +5,11 @@ import { emptyDiscoveryHistory, failure, json, mockHttp, page, resource, user } 
 import { renderApp } from '../test/renderApp';
 
 describe('sessão e navegação protegida', () => {
-  it('recupera a sessão antes de abrir o Mapa a partir da raiz', async () => {
+  it('recupera a sessão antes de abrir o Dashboard a partir da raiz', async () => {
     const fetchMock = mockHttp();
     renderApp('/');
     expect(screen.getByRole('status')).toHaveTextContent('Checking session');
-    await screen.findByRole('heading', { name: 'No resources on the map' });
+    await screen.findByRole('heading', { name: 'No apps to launch' });
     expect(screen.getByText(user.login)).toBeInTheDocument();
     expect(fetchMock.mock.calls.slice(0, 3).map(([url]) => new URL(String(url)).pathname))
       .toEqual(['/api/v1/auth/me', '/api/v1/auth/csrf', '/api/v1/inventory/map']);
@@ -43,7 +43,7 @@ describe('sessão e navegação protegida', () => {
     await actor.type(await screen.findByLabelText('Username'), 'operador');
     await actor.type(screen.getByLabelText('Password'), 'test-password');
     await actor.click(screen.getByRole('button', { name: 'Sign in' }));
-    await screen.findByRole('heading', { name: 'No resources on the map' });
+    await screen.findByRole('heading', { name: 'No apps to launch' });
     expect(events).toEqual(['/api/v1/auth/me', '/api/v1/auth/csrf', '/api/v1/auth/login',
       '/api/v1/auth/me', '/api/v1/auth/csrf', '/api/v1/inventory/map']);
     expect(fetchMock.mock.calls.every(([, options]) => options?.credentials === 'include')).toBe(true);
@@ -135,7 +135,7 @@ describe('sessão e navegação protegida', () => {
     await screen.findByRole('heading', { name: 'Inventory' });
   });
 
-  it('termina a sessão com CSRF fresco e só depois abandona a área privada', async () => {
+  it('termina a sessão com CSRF fresco e abre o Dashboard no próximo login', async () => {
     let loggedOut = false;
     let csrfCount = 0;
     const fetchMock = mockHttp((url, options) => {
@@ -146,6 +146,11 @@ describe('sessão e navegação protegida', () => {
         loggedOut = true;
         return json(null, 204);
       }
+      if (url.pathname.endsWith('/login')) {
+        loggedOut = false;
+        return json({ user });
+      }
+      if (url.pathname.endsWith('/inventory/map')) return json({ resources: [], edges: [] });
       return json(page());
     });
     renderApp();
@@ -153,6 +158,11 @@ describe('sessão e navegação protegida', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
     await screen.findByRole('heading', { name: 'Sign in' });
     expect(fetchMock.mock.calls.filter(([url]) => new URL(String(url)).pathname.endsWith('/logout'))).toHaveLength(1);
+    const actor = userEvent.setup();
+    await actor.type(screen.getByLabelText('Username'), 'operador');
+    await actor.type(screen.getByLabelText('Password'), 'test-password');
+    await actor.click(screen.getByRole('button', { name: 'Sign in' }));
+    await screen.findByRole('heading', { name: 'Dashboard', level: 1 });
   });
 
   it('não declara logout bem-sucedido quando o servidor falha', async () => {

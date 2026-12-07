@@ -10,6 +10,7 @@ export function RequireSession() {
     <h1>Could not verify the session</h1>
     <ErrorNotice message={session.error || 'Service unavailable.'} retry={retry} />
   </main>;
+  if (session.status === 'signed_out') return <Navigate to="/login" replace />;
   if (session.status === 'unauthenticated') {
     return <Navigate to="/login" replace state={{ from: location.pathname + location.search + location.hash }} />;
   }

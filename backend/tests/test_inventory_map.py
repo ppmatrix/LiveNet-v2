@@ -388,6 +388,7 @@ def test_resource_media_is_versioned_scoped_and_omitted_from_json(api, monkeypat
     assert saved.json['attributes'] == before['attributes']
     map_item, = client.get('/api/v1/inventory/map', base_url=ORIGIN).json['resources']
     assert map_item['has_image'] is True
+    assert map_item['link'] == link
 
     original = client.get(image_path, base_url=ORIGIN)
     assert original.mimetype == 'image/webp'
