@@ -1,3 +1,4 @@
+import { Icon } from '../components/Icon';
 import { AvailabilityIndicator, availabilityUnconfirmed, checkAvailability, freshnessLabels, noChecks, resourceAvailability } from '../components/AvailabilityIndicator';
 import { ResourceKind } from '../components/ResourceKind';
 import { useCallback, useId, useState } from 'react';
@@ -27,8 +28,8 @@ export function InventoryMapPage() {
     <div className="page-heading"><div><h1>Inventory Map</h1>
       <p className="muted">Resource networks, cluster membership, and hosting.</p></div>
       <div className="page-actions">
-        <Link className="button button-secondary" to="/inventory">Inventory</Link>
-        {canRead && resourceId && <Link className="button button-secondary" to="/inventory/map">View full map</Link>}
+        <Link className="button button-secondary" to="/inventory"><Icon name="inventory" /> Inventory</Link>
+        {canRead && resourceId && <Link className="button button-secondary" to="/inventory/map"><Icon name="map" /> View full map</Link>}
       </div>
     </div>
     {!canRead && <ErrorNotice message="You do not have permission to view Inventory." />}
@@ -143,7 +144,7 @@ function TreeBranch({ tree, open, onToggle, selectedId, onSelect, availability }
       {children.length > 0
         ? <button className="inventory-tree-toggle" type="button" aria-expanded={expanded} aria-controls={groupId}
             aria-label={`${expanded ? 'Collapse' : 'Expand'} ${resource.display_name}`}
-            onClick={() => onToggle(resource.id)}><span aria-hidden="true">{expanded ? '▾' : '▸'}</span></button>
+            onClick={() => onToggle(resource.id)}><Icon name={expanded ? 'expand' : 'next'} /></button>
         : <span aria-hidden="true" />}
       <button className="inventory-map-node" type="button" aria-pressed={selectedId === resource.id}
         aria-labelledby={groupId + '-name'} aria-describedby={groupId + '-meta'}
@@ -263,8 +264,8 @@ function InventoryTreeMap({ focused }: { focused?: Resource }) {
       {result.status === 'error' &&
         <ErrorNotice message="Could not load relationships." retry={retry} />}
       {(trees.some(tree => tree.children.length > 0) || unlinked.length > 0) && <div className="inventory-map-controls">
-        <button className="button button-secondary button-small" type="button" onClick={() => saveExpansion({ defaultOpen: true, overrides: {} })}>Expand all</button>
-        <button className="button button-secondary button-small" type="button" onClick={() => saveExpansion({ defaultOpen: false, overrides: {} })}>Collapse all</button>
+        <button className="button button-secondary button-small" type="button" onClick={() => saveExpansion({ defaultOpen: true, overrides: {} })}><Icon name="expand" /> Expand all</button>
+        <button className="button button-secondary button-small" type="button" onClick={() => saveExpansion({ defaultOpen: false, overrides: {} })}><Icon name="collapse" /> Collapse all</button>
       </div>}
       {trees.length > 0 && <ul className="inventory-tree">{trees.map(renderBranch)}</ul>}
       {isolated && result.status === 'success' && <p className="muted">No relationships on the map.</p>}
@@ -302,9 +303,9 @@ function MapResourceActions({ selected, resource }: { selected: MapResource; res
   const details = result.status === 'success' && result.data.id === resourceId ? result.data : undefined;
   return <>
     <div className="page-actions inventory-map-actions">
-      <Link className="button" to={resourceUrl(selected)}>View details</Link>
+      <Link className="button" to={resourceUrl(selected)}><Icon name="details" /> View details</Link>
       {details?.link && <a className="button button-secondary" href={details.link} target="_blank" rel="noopener noreferrer">
-        Open link <span aria-hidden="true">↗</span>
+        <Icon name="external" /> Open link
       </a>}
     </div>
     {details?.ssh_alias && <div className="inventory-map-ssh">
@@ -340,9 +341,9 @@ function MapAvailability({ resource }: { resource: MapResource }) {
       })}
     </ul> : <p><AvailabilityIndicator status={noChecks} /></p>)}
     {data && data.total > data.per_page && <div className="inventory-map-pages">
-      <button className="button button-secondary button-small" disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</button>
+      <button className="button button-secondary button-small" disabled={page === 1} onClick={() => setPage(page - 1)}><Icon name="previous" /> Previous</button>
       <button className="button button-secondary button-small" disabled={page * data.per_page >= data.total}
-        onClick={() => setPage(page + 1)}>Next</button>
+        onClick={() => setPage(page + 1)}><Icon name="next" /> Next</button>
     </div>}
   </div>;
 }

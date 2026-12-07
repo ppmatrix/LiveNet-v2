@@ -1,3 +1,4 @@
+import { Icon } from '../components/Icon';
 import { useCallback,useRef,useState } from 'react';
 import { Link,useNavigate,useParams } from 'react-router';
 import { useRemote } from '../api/useRemote';
@@ -89,14 +90,14 @@ export function DiscoveryPage() {
           </p>}
           {targetLimit&&<ErrorNotice message="The entire network exceeds the target limit per run."/>}
           {timeLimit&&<ErrorNotice message="The time limit is too short for the entire network. Adjust the limits or select a range."/>}
-          {session.user?.roles.includes('security_admin')&&(targetLimit||timeLimit)&&<Link to="/admin">Adjust limits in Administration</Link>}
+          {session.user?.roles.includes('security_admin')&&(targetLimit||timeLimit)&&<Link to="/admin"><Icon name="settings" /> Adjust limits in Administration</Link>}
           {error&&!timeLimit&&<ErrorNotice message={error}/>}
-          <div className="page-actions"><button className="button" disabled={pending||uncertain||!ready||targetLimit||timeLimit}>{pending?'Starting…':'Start Discovery'}</button>
-            {uncertain&&<button type="button" className="button button-secondary" onClick={()=>{retry();setError('Review recent runs before starting again.');}}>View runs</button>}</div>
+          <div className="page-actions"><button className="button" disabled={pending||uncertain||!ready||targetLimit||timeLimit}><Icon name="discovery" /> {pending?'Starting…':'Start Discovery'}</button>
+            {uncertain&&<button type="button" className="button button-secondary" onClick={()=>{retry();setError('Review recent runs before starting again.');}}><Icon name="history" /> View runs</button>}</div>
         </form>}
       </section>
       <section className="surface detail-panel"><h2>Recent runs (up to 50)</h2>
-        {!result.data.jobs.length?<p>No runs.</p>:<ul>{result.data.jobs.map(job=><li key={job.id}><Link to={'/discovery/jobs/'+job.id}>{job.target}</Link> — {statuses[job.status] ?? 'Unknown status'} · {job.processed}/{job.total}</li>)}</ul>}
+        {!result.data.jobs.length?<p>No runs.</p>:<ul>{result.data.jobs.map(job=><li key={job.id}><Link to={'/discovery/jobs/'+job.id}><Icon name="details" /> {job.target}</Link> — {statuses[job.status] ?? 'Unknown status'} · {job.processed}/{job.total}</li>)}</ul>}
       </section>
     </>)}
     <p className="context-note">An intermediate device may answer TCP. Discovery records observations independently of device identity and inventory status.</p>
@@ -126,7 +127,7 @@ function DiscoveryJobView({jobId}:{jobId:string}) {
   const failed=observations.filter(o=>o.outcome==='error').length;
   const visible=observations.filter(o=>filter==='all'||(filter==='detected'?o.outcome==='responded':
     o.outcome!=='responded'||o.evidence.ports.some(p=>p.result!=='connected')));
-  return <><Link className="back-link" to="/discovery">← Back to Discovery</Link><h1>Discovery run</h1>
+  return <><Link className="back-link" to="/discovery"><Icon name="back" /> Back to Discovery</Link><h1>Discovery run</h1>
     {error&&<ErrorNotice message={error}/>}
     {readError&&<ErrorNotice message={errorMessage(readError)} retry={refresh}/>}
     {!data&&!readError&&<Loading/>}
@@ -144,8 +145,8 @@ function DiscoveryJobView({jobId}:{jobId:string}) {
         <div><dt>Detection failures</dt><dd>{failed}</dd></div>
       </dl>
       <div className="page-actions">
-        {session.user?.roles.includes('inventory_editor')&&['queued','running'].includes(data.status)&&<button className="button button-secondary" disabled={pending||cancelRequested} onClick={()=>void cancel()}>{cancelRequested?'Cancellation requested':'Cancel Discovery'}</button>}
-        <button className="button button-secondary" onClick={refresh}>Refresh results</button>
+        {session.user?.roles.includes('inventory_editor')&&['queued','running'].includes(data.status)&&<button className="button button-secondary" disabled={pending||cancelRequested} onClick={()=>void cancel()}><Icon name="cancel" /> {cancelRequested?'Cancellation requested':'Cancel Discovery'}</button>}
+        <button className="button button-secondary" onClick={refresh}><Icon name="refresh" /> Refresh results</button>
       </div>
       <p className="context-note">Cancelling stops new connections. Active connections finish within their timeout and their results are saved.</p>
       <label htmlFor="discovery-result-filter">Show results</label>
@@ -158,7 +159,7 @@ function DiscoveryJobView({jobId}:{jobId:string}) {
         <thead><tr><th>IP</th><th>Result</th><th>Evidence</th><th>Observed at</th><th>Decision</th></tr></thead>
         <tbody>{visible.map(o=><tr key={o.id}><td>{o.ip}</td><td>{o.outcome==='responded'?'Candidate':o.outcome==='error'?'Detection failure':'No response'}</td>
           <td><DiscoveryEvidence evidence={o.evidence}/></td><td>{formatDate(o.observed_at)}</td><td>
-            {o.decision?<Link to={'/inventory/'+o.decision.resource_id}>Linked resource</Link>:o.outcome==='responded'?<Link to={'/discovery/candidates/'+o.id}>Review candidate</Link>:'No candidate'}</td></tr>)}</tbody></table></div>
+            {o.decision?<Link to={'/inventory/'+o.decision.resource_id}><Icon name="details" /> Linked resource</Link>:o.outcome==='responded'?<Link to={'/discovery/candidates/'+o.id}><Icon name="details" /> Review candidate</Link>:'No candidate'}</td></tr>)}</tbody></table></div>
       {!visible.length&&<p role="note">{discoveryActive(data.status)?'No results for this filter yet.':'No results match this filter.'}</p>}
       <p>A device may be online even if a port refuses the connection or gives no response. Review each candidate before adding it to Inventory.</p>
     </section>}
@@ -174,19 +175,19 @@ export function DiscoveryCandidatePage() {
   if(result.status==='error')return <ErrorNotice message={errorMessage(result.error)} retry={retry}/>;
   const candidate=result.data;const canEdit=session.user?.roles.includes('inventory_editor');
   const needsReview=!!(candidate.possible_matches.length||candidate.previous_observations.length||candidate.matches_truncated);
-  return <><Link className="back-link" to="/discovery">← Back to Discovery</Link><h1>Review candidate</h1>
+  return <><Link className="back-link" to="/discovery"><Icon name="back" /> Back to Discovery</Link><h1>Review candidate</h1>
     <section className="surface detail-panel"><h2>Observation: {candidate.ip}</h2><p>Name unavailable. Type unknown.</p>
       <p><DiscoveryEvidence evidence={candidate.evidence}/> · {formatDate(candidate.observed_at)}</p>
       <p>Confirm the device identity using more than the IP address. Existing resources are preserved during review.</p>
-      {candidate.decision?<p>Recorded decision: <Link to={'/inventory/'+candidate.decision.resource_id}>View inventory resource</Link></p>:<>
+      {candidate.decision?<p>Recorded decision: <Link to={'/inventory/'+candidate.decision.resource_id}><Icon name="details" /> View inventory resource</Link></p>:<>
         <h2>Potential matches</h2>
-        {candidate.possible_matches.length?<ul>{candidate.possible_matches.map(m=><li key={m.id}><Link to={'/inventory/'+m.id}>{m.display_name}</Link> <ResourceState value={m.administrative_state} />
-          {canEdit&&<button className="button button-secondary button-small" disabled={pending||creating} onClick={()=>void associate(m.id)}>Link to {m.display_name}</button>}</li>)}</ul>:<p>No known matches. Verify the device before creating a new resource.</p>}
+        {candidate.possible_matches.length?<ul>{candidate.possible_matches.map(m=><li key={m.id}><Link to={'/inventory/'+m.id}><Icon name="details" /> {m.display_name}</Link> <ResourceState value={m.administrative_state} />
+          {canEdit&&<button className="button button-secondary button-small" disabled={pending||creating} onClick={()=>void associate(m.id)}><Icon name="link" /> Link to {m.display_name}</button>}</li>)}</ul>:<p>No known matches. Verify the device before creating a new resource.</p>}
         {candidate.matches_truncated&&<p>More matches exist. Review Inventory before making a decision.</p>}
-        {!!candidate.previous_observations.length&&<><h2>Previous observations for this IP (up to 20)</h2><ul>{candidate.previous_observations.map(o=><li key={o.id}><Link to={'/discovery/jobs/'+o.job_id}>{formatDate(o.observed_at)}</Link> — {o.outcome === 'responded' ? 'Responded' : o.outcome === 'no_response' ? 'No response' : 'Detection failure'}</li>)}</ul></>}
+        {!!candidate.previous_observations.length&&<><h2>Previous observations for this IP (up to 20)</h2><ul>{candidate.previous_observations.map(o=><li key={o.id}><Link to={'/discovery/jobs/'+o.job_id}><Icon name="details" /> {formatDate(o.observed_at)}</Link> — {o.outcome === 'responded' ? 'Responded' : o.outcome === 'no_response' ? 'No response' : 'Detection failure'}</li>)}</ul></>}
         {canEdit&&<><label htmlFor="associate-resource">UUID of another existing resource (manual link)</label>
           <input id="associate-resource" value={resourceId} onChange={event=>setResourceId(event.target.value)} disabled={pending||creating}/>
-          <button className="button button-secondary" disabled={pending||creating||!resourceId.trim()} onClick={()=>void associate(resourceId.trim())}>Link to this resource UUID</button>
+          <button className="button button-secondary" disabled={pending||creating||!resourceId.trim()} onClick={()=>void associate(resourceId.trim())}><Icon name="link" /> Link to this resource UUID</button>
           <p className="context-note">Linking keeps the resource and its existing administrative status.</p>
           {needsReview&&<label className="discovery-confirmation"><input type="checkbox" disabled={pending||creating} checked={distinct} onChange={event=>setDistinct(event.target.checked)}/><span>I reviewed the observations and matches and want to create a separate resource.</span></label>}</>}
       </>}

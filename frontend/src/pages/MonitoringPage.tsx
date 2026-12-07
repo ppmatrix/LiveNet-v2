@@ -1,3 +1,4 @@
+import { Icon } from '../components/Icon';
 import { useCallback, useState } from 'react';
 import { Link } from 'react-router';
 import { errorMessage } from '../api/client';
@@ -38,7 +39,7 @@ export function MonitoringPage() {
   return <>
     <div className="page-heading">
       <h1>Monitoring</h1>
-      <button className="button button-secondary" disabled={result.status === 'loading'} onClick={retry}>Refresh</button>
+      <button className="button button-secondary" disabled={result.status === 'loading'} onClick={retry}><Icon name="refresh" /> Refresh</button>
     </div>
     {result.status === 'loading' && <Loading label="Loading Monitoring…" />}
     {result.status === 'error' && <ErrorNotice message={errorMessage(result.error)} />}
@@ -52,7 +53,7 @@ export function MonitoringPage() {
         {counts.map(([key, label]) => <div className="surface" key={key}><dt>{label}</dt><dd>{result.data.summary[key]}</dd></div>)}
       </dl>
       <section className="surface" aria-label="Configured checks">
-        {result.data.total === 0 ? <div className="empty-state"><h2>No checks configured</h2><p>Add a check under Availability on a resource page.</p><Link to="/inventory">Open Inventory</Link></div>
+        {result.data.total === 0 ? <div className="empty-state"><h2>No checks configured</h2><p>Add a check under Availability on a resource page.</p><Link to="/inventory"><Icon name="inventory" /> Open Inventory</Link></div>
           : <>
             <div className="table-scroll">
               <table>
@@ -61,7 +62,7 @@ export function MonitoringPage() {
                 <tbody>{result.data.items.map(check => {
                   const blocked = executionBlock(check, result.data.service);
                   return <tr key={check.id}>
-                  <td><Link className="resource-link" to={availability(check.resource_id)}>{check.resource_name}</Link></td>
+                  <td><Link className="resource-link" to={availability(check.resource_id)}><Icon name="details" /> {check.resource_name}</Link></td>
                   <td>{check.ipv4}:{check.port}</td><td>TCP</td>
                   <td><span className={blocked || check.effective_state === 'down' || check.effective_state === 'blocked' ? 'state state-disabled' : 'state'}>{blocked ?? states[check.effective_state]}</span></td>
                   <td>{check.enabled ? 'Enabled' : 'Disabled'}</td>
@@ -77,8 +78,8 @@ export function MonitoringPage() {
             <div className="pagination">
               <p>Page {page} · {result.data.total} checks</p>
               <div>
-                <button className="button button-secondary" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button>
-                <button className="button button-secondary" disabled={page * result.data.per_page >= result.data.total} onClick={() => setPage(page + 1)}>Next</button>
+                <button className="button button-secondary" disabled={page <= 1} onClick={() => setPage(page - 1)}><Icon name="previous" /> Previous</button>
+                <button className="button button-secondary" disabled={page * result.data.per_page >= result.data.total} onClick={() => setPage(page + 1)}><Icon name="next" /> Next</button>
               </div>
             </div>
           </>}
@@ -88,7 +89,7 @@ export function MonitoringPage() {
         {result.data.events.length === 0 ? <p className="muted">No outage or recovery events.</p>
           : <ul>{result.data.events.map(event => <li key={event.id}>
             <strong>{event.after_state === 'down' ? 'Outage' : 'Recovery'}</strong>{' · '}
-            <Link to={availability(event.resource_id)}>{event.resource_name}</Link>{' · '}
+            <Link to={availability(event.resource_id)}><Icon name="details" /> {event.resource_name}</Link>{' · '}
             {event.ipv4}:{event.port} · {formatDate(event.occurred_at)}
           </li>)}</ul>}
       </section>

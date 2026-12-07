@@ -1,3 +1,4 @@
+import { Icon } from './Icon';
 import { useState } from 'react';
 import { SSH_ALIAS } from '../api/contracts';
 
@@ -38,8 +39,8 @@ export function ResourceSshActions({ alias }: { alias: string }) {
   return <>
     <code>{command}</code>
     <div className="page-actions">
-      <button type="button" className="button button-secondary" onClick={() => void copy()}>Copy command</button>
-      {windows && enabled && <a className="button button-secondary" href={'livenet-ssh:' + alias}>Open SSH</a>}
+      <button type="button" className="button button-secondary" onClick={() => void copy()}><Icon name="copy" /> Copy command</button>
+      {windows && enabled && <a className="button button-secondary" href={'livenet-ssh:' + alias}><Icon name="terminal" /> Open SSH</a>}
     </div>
     {windows && <details>
       <summary>Windows SSH launcher</summary>

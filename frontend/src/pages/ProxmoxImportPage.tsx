@@ -1,3 +1,4 @@
+import { Icon } from '../components/Icon';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { ApiError, errorMessage } from '../api/client';
@@ -128,7 +129,7 @@ export function ProxmoxImportPage() {
   }
 
   return <>
-    <Link className="back-link" to="/inventory">← Back to Inventory</Link>
+    <Link className="back-link" to="/inventory"><Icon name="back" /> Back to Inventory</Link>
     <div className="page-heading"><div><h1>Import from Proxmox</h1>
       <p className="muted">Review the topology, VMs, and containers to add or link to Inventory.</p></div></div>
     <section className="surface detail-panel">
@@ -138,10 +139,10 @@ export function ProxmoxImportPage() {
             setSelected([]); setAnswers([]); setDecisions({}); setReviewedHosts({});
             setError(undefined); setTopologyResult(undefined);
             retry(); refreshInventory();
-          }}>Refresh candidates</button>
+          }}><Icon name="refresh" /> Refresh candidates</button>
         {canApprove && <button type="button" className="button"
           disabled={pending || pendingReview || !topology?.nodes.length || inventory.status !== 'success'}
-          onClick={() => void approve()}>{pending ? 'Approving…' : selection.length
+          onClick={() => void approve()}><Icon name="confirm" /> {pending ? 'Approving…' : selection.length
             ? `Approve topology and entries (${selection.length})` : 'Approve topology'}</button>}
       </div>
       {result.status === 'loading' && <Loading label="Loading Proxmox data…" />}
@@ -151,7 +152,7 @@ export function ProxmoxImportPage() {
       {topologyResult?.state === 'review' && <ErrorNotice message={topologyMessage(topologyResult)} />}
       {topologyResult?.state === 'approved' &&
         <p role="status">Topology approved. <Link to={'/inventory/map?resource='
-          + encodeURIComponent(topologyResult.resource_id)}>View cluster on map</Link></p>}
+          + encodeURIComponent(topologyResult.resource_id)}><Icon name="map" /> View cluster on map</Link></p>}
       {topology && <>
         <h2>Cluster topology {topology.cluster_id}</h2>
         <p>{topology.nodes.length ? topology.nodes.join(', ') : 'Proxmox returned no confirmed nodes.'}</p>
@@ -215,7 +216,7 @@ export function ProxmoxImportPage() {
             <td>{item.name}</td><td>{item.vmid}</td><td>{item.kind === 'qemu' ? 'QEMU VM' : 'LXC container'}</td><td>{item.node}</td>
             {canApprove && <td>
               {bound ? <Link to={'/inventory/' + encodeURIComponent(bound)}>
-                {resources.find(resource => resource.id === bound)?.display_name ?? 'Linked resource'}
+                <Icon name="details" /> {resources.find(resource => resource.id === bound)?.display_name ?? 'Linked resource'}
               </Link> : <label>
                 <select aria-label={`Resource for ${label} ${item.vmid}`} value={choice ?? ''} disabled={pending} onChange={event => {
                   const value = event.target.value;
@@ -243,8 +244,8 @@ export function ProxmoxImportPage() {
             </td>}
             <td>{answer?.state === 'approved'
               ? <div className="page-actions">
-                <Link to={'/inventory/' + encodeURIComponent(answer.resource_id)}>Open resource {label} {item.vmid}</Link>
-                <Link to={'/inventory/map?resource=' + encodeURIComponent(answer.resource_id)}>View on map</Link>
+                <Link to={'/inventory/' + encodeURIComponent(answer.resource_id)}><Icon name="details" /> Open resource {label} {item.vmid}</Link>
+                <Link to={'/inventory/map?resource=' + encodeURIComponent(answer.resource_id)}><Icon name="map" /> View on map</Link>
               </div>
               : answer?.state === 'review' ? reasons[answer.reason] ?? 'Review required.' : '—'}</td>
           </tr>;

@@ -52,7 +52,7 @@ describe('criação e edição de recursos', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save resource' }));
     await screen.findByRole('heading', { name: 'Resource UI editado' });
     expect(screen.getByText('No description.')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('link', { name: '← Back to Inventory' }));
+    await userEvent.click(screen.getByRole('link', { name: 'Back to Inventory' }));
     await screen.findByRole('link', { name: /Resource UI editado/ });
     expect(screen.getByRole('cell', { name: 'Disabled' })).toBeInTheDocument();
     expect(screen.getByText('Service', { selector: 'span' })).toHaveAttribute('data-kind', 'service');

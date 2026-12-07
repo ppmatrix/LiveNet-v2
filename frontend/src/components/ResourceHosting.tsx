@@ -1,3 +1,4 @@
+import { Icon } from './Icon';
 import { useCallback, useId, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { ApiError, errorMessage } from '../api/client';
@@ -97,13 +98,13 @@ export function ResourceHosting({ resource, canEdit, onSaved }: {
     {result.status === 'error' && <ErrorNotice message={errorMessage(result.error)} retry={retry} />}
     {result.status === 'success' && (result.data.length ? <ul className="resource-network-list">
       {result.data.map(host => <li key={host.id}>
-        <Link className="resource-link" to={'/inventory/' + encodeURIComponent(host.id)}>{host.display_name}</Link>
+        <Link className="resource-link" to={'/inventory/' + encodeURIComponent(host.id)}><Icon name="details" /> {host.display_name}</Link>
         {host.managed_by_proxmox && <span className="muted">Managed by Proxmox</span>}
       </li>)}
     </ul> : <p>No visible host.</p>)}
     {canEdit && !editing && result.status === 'success' && !result.data.some(host => host.managed_by_proxmox) &&
       <button type="button" className="button button-secondary" onClick={() => setEditing(true)}>
-        {result.data.length ? 'Change host' : 'Set host'}
+        <Icon name={result.data.length ? 'edit' : 'add'} /> {result.data.length ? 'Change host' : 'Set host'}
       </button>}
     {editing && <form onSubmit={event => { event.preventDefault(); void save(); }} aria-busy={pending}>
       <fieldset className="hosting-fields" disabled={pending || !canEdit}>
@@ -111,8 +112,8 @@ export function ResourceHosting({ resource, canEdit, onSaved }: {
       </fieldset>
       {error && <ErrorNotice message={error} />}
       <div className="page-actions">
-        <button type="submit" className="button" disabled={pending || !canEdit || draft === undefined}>Save hosting</button>
-        <button type="button" className="button button-secondary" disabled={pending} onClick={close}>Cancel</button>
+        <button type="submit" className="button" disabled={pending || !canEdit || draft === undefined}><Icon name="save" /> Save hosting</button>
+        <button type="button" className="button button-secondary" disabled={pending} onClick={close}><Icon name="cancel" /> Cancel</button>
       </div>
     </form>}
   </section>;

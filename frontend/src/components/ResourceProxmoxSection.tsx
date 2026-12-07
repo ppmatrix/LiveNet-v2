@@ -1,3 +1,4 @@
+import { Icon } from './Icon';
 import { useCallback } from 'react';
 import { ApiError } from '../api/client';
 import { getProxmoxMetrics } from '../api/inventory';
@@ -33,7 +34,7 @@ export function ResourceProxmoxSection({ resourceId, compact = false }: { resour
         <div><dt>Memory</dt><dd>{gibibytes(data.memory_bytes)} of {gibibytes(data.memory_limit_bytes)}</dd></div>
         <div><dt>Last update</dt><dd><time dateTime={data.observed_at}>{formatDate(data.observed_at)}</time></dd></div>
       </dl>
-      <button className="button button-secondary button-small" type="button" onClick={retry}>Refresh Proxmox data</button>
+      <button className="button button-secondary button-small" type="button" onClick={retry}><Icon name="refresh" /> Refresh Proxmox data</button>
     </>}
   </section>;
 }

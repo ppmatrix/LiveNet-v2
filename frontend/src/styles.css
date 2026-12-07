@@ -23,6 +23,7 @@ h2 { font-size: 1.1rem; line-height: 1.4; font-weight: 650; }
 .muted { color: #5d7075; }
 .eyebrow { font-size: .7rem; font-weight: 700; letter-spacing: .14em; color: #50696c; margin-bottom: 12px; }
 .button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid #17604f; border-radius: 6px; padding: 11px 18px; background: #17604f; color: white; font-weight: 600; min-height: 44px; transition: background .15s; }
+.action-icon { width: 1.125em; height: 1.125em; flex: none; vertical-align: -.2em; }
 .button:hover:not(:disabled) { background: #104d40; }
 .button-secondary { background: white; color: #2b484e; border-color: #cbd5d3; }
 .button-secondary:hover:not(:disabled) { background: #edf3f0; }
@@ -61,7 +62,8 @@ input, select, textarea { border: 1px solid #c6d2d0; border-radius: 6px; backgro
 .discovery-confirmation span { flex: 1; min-width: 0; }
 input:disabled { background: #f3f5f4; }
 .brand { display: flex; gap: 10px; align-items: center; font-size: 1.65rem; color: white; font-weight: 650; letter-spacing: -.05em; }
-.brand-mark { display: grid; place-content: center; height: 34px; width: 34px; border: 1px solid #71a699; border-radius: 9px; background: #244a4e; color: #d3e5bc; font-size: 1.2rem; }
+.brand-logo { inline-size: 32px; block-size: 32px; flex: none; object-fit: contain; }
+.login-intro .brand-logo { inline-size: 56px; block-size: 56px; }
 .version { align-self: center; padding: 1px 5px; background: #315358; color: #d2e1de; border-radius: 4px; font-size: .65rem; font-weight: 500; letter-spacing: 0; }
 .login-shell { min-height: 100dvh; display: grid; grid-template-columns: 44% 56%; }
 .login-intro { display: flex; flex-direction: column; justify-content: space-between; color: #d2e2dd; background: #102f35; padding: clamp(32px, 5vw, 78px); position: relative; overflow: hidden; }
@@ -82,8 +84,8 @@ input:disabled { background: #f3f5f4; }
 .sidebar .brand { padding: 0 8px; margin-bottom: 49px; }
 .nav-label { font-size: .65rem; font-weight: 650; letter-spacing: .15em; color: #afc2be; padding: 0 12px; margin-bottom: 12px; }
 .sidebar nav { display: flex; flex-direction: column; gap: 6px; }
-.sidebar nav a { display: flex; gap: 12px; padding: 11px 14px; color: #e9f2e9; border-radius: 6px; text-decoration: none; font-weight: 550; background: #294b4b; border: 1px solid #3b5d58; }
-.sidebar nav a > span { font-size: 1.25rem; line-height: 1.3; color: #c2d7b3; }
+.sidebar nav a { display: flex; align-items: center; gap: 12px; padding: 11px 14px; color: #e9f2e9; border-radius: 6px; text-decoration: none; font-weight: 550; background: #294b4b; border: 1px solid #3b5d58; }
+.sidebar nav .action-icon { font-size: 1.15rem; color: #c2d7b3; }
 .nav-future { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 14px; color: #afc1c2; font-size: .9rem; }
 .future-tag { font-size: .6rem; border: 1px solid #5b7576; color: #c1cecc; padding: 1px 5px; border-radius: 3px; white-space: nowrap; }
 .sidebar-footer { margin-top: auto; border-top: 1px solid #365358; padding: 22px 12px 0; color: #d1dfd9; font-size: .8rem; }
@@ -189,7 +191,7 @@ pre { margin: 0; padding: 18px; background: #f4f7f3; overflow-x: auto; white-spa
   .nav-label, .sidebar-footer { display: none; }
   .topbar { min-height: 66px; padding: 12px 18px; }
   .main-content { padding: 28px 18px; }
-  .page-heading { align-items: flex-start; gap: 14px; }
+  .page-heading { flex-wrap: wrap; align-items: flex-start; gap: 14px; }
   .total-count { padding-left: 14px; }
   .total-count span { white-space: normal; max-width: 90px; }
   .filters { padding: 18px; gap: 14px; }
@@ -214,7 +216,7 @@ pre { margin: 0; padding: 18px; background: #f4f7f3; overflow-x: auto; white-spa
 .inventory-tree-children { margin: 4px 0 6px clamp(14px, 3vw, 25px); padding-left: 8px; border-left: 1px solid #cbd9d1; }
 .inventory-tree-children > li + li { margin-top: 4px; }
 .inventory-tree-row { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: start; gap: 4px; }
-.inventory-tree-toggle { min-height: 44px; border: 1px solid #cbd5d3; border-radius: 6px; background: white; color: #17604f; font-size: 1.15rem; }
+.inventory-tree-toggle { display: grid; place-items: center; min-height: 44px; border: 1px solid #cbd5d3; border-radius: 6px; background: white; color: #17604f; font-size: 1.15rem; }
 .inventory-tree-toggle:hover { background: #edf3f0; }
 .inventory-map-node { display: grid; text-align: left; min-height: 44px; padding: 6px 12px; border: 1px solid #cbd5d3; border-radius: 6px; background: white; color: #20373d; overflow-wrap: anywhere; }
 .inventory-map-node strong { font-size: 1.05rem; }

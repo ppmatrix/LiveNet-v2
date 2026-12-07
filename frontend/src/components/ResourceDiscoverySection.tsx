@@ -1,3 +1,4 @@
+import { Icon } from './Icon';
 import { useCallback,useState } from 'react';
 import { Link } from 'react-router';
 import { getResourceDiscoveryHistory } from '../api/discovery';
@@ -26,12 +27,12 @@ export function ResourceDiscoverySection({resourceId}:{resourceId:string}) {
           <td className="identifier">{item.ip}</td><td><time dateTime={item.observed_at}>{formatDate(item.observed_at)}</time></td>
           <td><DiscoveryEvidence evidence={item.evidence}/></td>
           <td>{item.decision.mode==='create'?'Added':'Linked'}<p className="context-note">Decision time <time dateTime={item.decision.decided_at}>{formatDate(item.decision.decided_at)}</time></p></td>
-          <td><Link to={'/discovery/jobs/'+encodeURIComponent(item.job_id)}>View run</Link></td>
+          <td><Link to={'/discovery/jobs/'+encodeURIComponent(item.job_id)}><Icon name="details" /> View run</Link></td>
         </tr>)}</tbody>
       </table></div>
       <div className="pagination"><p>Page {data.page} · {data.total} linked observations</p><div>
-        <button className="button button-secondary button-small" disabled={data.page<=1} onClick={()=>setPage(data.page-1)}>Previous observations</button>
-        <button className="button button-secondary button-small" disabled={data.page*data.per_page>=data.total} onClick={()=>setPage(data.page+1)}>Next observations</button>
+        <button className="button button-secondary button-small" disabled={data.page<=1} onClick={()=>setPage(data.page-1)}><Icon name="previous" /> Previous observations</button>
+        <button className="button button-secondary button-small" disabled={data.page*data.per_page>=data.total} onClick={()=>setPage(data.page+1)}><Icon name="next" /> Next observations</button>
       </div></div>
     </>)}
   </section>;

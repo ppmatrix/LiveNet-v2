@@ -1,3 +1,4 @@
+import { Icon } from './Icon';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { ApiError, errorMessage } from '../api/client';
@@ -86,9 +87,9 @@ function DiscoveryPolicyForm({ policy, refresh }: { policy: DiscoveryPolicy; ref
         <input id={'discovery-policy-' + key} type="number" min={min} max={max} step={step} required
           value={settings[key] || ''} onChange={event => setSettings(current => ({ ...current, [key]: Number(event.target.value) }))}/>
       </div>)}
-      <button className="button" type="submit">{pending ? 'Saving…' : 'Save Discovery scope'}</button>
+      <button className="button" type="submit"><Icon name="save" /> {pending ? 'Saving…' : 'Save Discovery scope'}</button>
     </fieldset>
     {error && <ErrorNotice message={error} retry={uncertain ? refresh : undefined} />}
-    {notice && <p role="status">{notice} <Link to="/discovery">Open Discovery</Link></p>}
+    {notice && <p role="status">{notice} <Link to="/discovery"><Icon name="discovery" /> Open Discovery</Link></p>}
   </form>;
 }

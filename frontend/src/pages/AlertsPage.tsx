@@ -1,3 +1,4 @@
+import { Icon } from '../components/Icon';
 import { useCallback, useState } from 'react';
 import { Link } from 'react-router';
 import { errorMessage } from '../api/client';
@@ -23,7 +24,7 @@ export function AlertsPage() {
   return <>
     <div className="page-heading">
       <h1>Alerts and Events</h1>
-      <button className="button button-secondary" onClick={retry} disabled={result.status === 'loading'}>Refresh</button>
+      <button className="button button-secondary" onClick={retry} disabled={result.status === 'loading'}><Icon name="refresh" /> Refresh</button>
     </div>
     <div className="surface monitoring-status">
       <form className="filters alerts-filters" aria-label="Filters" noValidate onSubmit={e => {
@@ -60,7 +61,7 @@ export function AlertsPage() {
           <input id="alerts-to" type="date" value={draft.to} min={draft.from || undefined}
             onChange={e => setDraft({ ...draft, to: e.target.value })} />
         </div>
-        <button className="button" type="submit">Apply filters</button>
+        <button className="button" type="submit"><Icon name="filters" /> Apply filters</button>
         {dateError && <p className="field-error" role="alert">Choose an end date on or after the start date.</p>}
       </form>
     </div>
@@ -77,7 +78,7 @@ export function AlertsPage() {
             <caption className="sr-only">Current issues</caption>
             <thead><tr><th>Resource</th><th>Target</th><th>Status</th><th>Last valid observation</th></tr></thead>
             <tbody>{data.problems.map(problem => <tr key={problem.check_id}>
-              <td><Link className="resource-link" to={resourceLink(problem.resource_id)}>{problem.resource_name}</Link></td>
+              <td><Link className="resource-link" to={resourceLink(problem.resource_id)}><Icon name="details" /> {problem.resource_name}</Link></td>
               <td>{problem.ipv4}:{problem.port}</td>
               <td><span className={problem.kind === 'outage' ? 'state state-disabled' : 'state state-unknown'}>{problemLabels[problem.kind]}</span></td>
               <td>{formatDate(problem.last_observation_at)}</td>
@@ -94,15 +95,15 @@ export function AlertsPage() {
             <tbody>{data.events.map(event => <tr key={event.id}>
               <td>{formatDate(event.occurred_at)}</td>
               <td>{event.after_state === 'down' ? 'Outage' : 'Recovery'}</td>
-              <td><Link className="resource-link" to={resourceLink(event.resource_id)}>{event.resource_name}</Link></td>
+              <td><Link className="resource-link" to={resourceLink(event.resource_id)}><Icon name="details" /> {event.resource_name}</Link></td>
               <td>{event.ipv4}:{event.port}</td>
             </tr>)}</tbody>
           </table></div>}
         <div className="pagination">
           <p>Page {page} · {data.total} events</p>
           <div>
-            <button className="button button-secondary" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button>
-            <button className="button button-secondary" disabled={page * data.per_page >= data.total} onClick={() => setPage(page + 1)}>Next</button>
+            <button className="button button-secondary" disabled={page <= 1} onClick={() => setPage(page - 1)}><Icon name="previous" /> Previous</button>
+            <button className="button button-secondary" disabled={page * data.per_page >= data.total} onClick={() => setPage(page + 1)}><Icon name="next" /> Next</button>
           </div>
         </div>
       </section>

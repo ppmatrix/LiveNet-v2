@@ -1,3 +1,4 @@
+import { Icon } from '../components/Icon';
 import { ResourceKind } from '../components/ResourceKind';
 import { useCallback } from 'react';
 import { Link, useSearchParams } from 'react-router';
@@ -36,10 +37,10 @@ export function ResourcesPage() {
   return <>
     <div className="page-heading"><div><p className="eyebrow">RESOURCES</p><h1>Inventory</h1>
       <p className="muted">Browse resources and their administrative details.</p></div>
-      <div className="page-actions"><Link className="button button-secondary" to="/inventory/map">Map</Link>
+      <div className="page-actions"><Link className="button button-secondary" to="/inventory/map"><Icon name="map" /> Map</Link>
         {session.user?.roles.some(role => role === 'inventory_editor' || role === 'inventory_reader') &&
-          <Link className="button button-secondary" to="/inventory/proxmox">View Proxmox</Link>}
-        {canEdit && <Link className="button" to="/inventory/new">Add resource</Link>}
+          <Link className="button button-secondary" to="/inventory/proxmox"><Icon name="network" /> View Proxmox</Link>}
+        {canEdit && <Link className="button" to="/inventory/new"><Icon name="add" /> Add resource</Link>}
         {data && <div className="total-count"><strong>{data.total}</strong><span>resources found</span></div>}</div>
     </div>
     <section className="surface" aria-label="Inventory resources">
@@ -65,14 +66,14 @@ export function ResourcesPage() {
           : <div className="table-scroll"><table><caption className="sr-only">Inventory resources</caption>
             <thead><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Administrative status</th><th scope="col">Identifier</th></tr></thead>
             <tbody>{data.items.map(resource => <tr key={resource.id}>
-              <td><Link className="resource-link" to={'/inventory/' + encodeURIComponent(resource.id)}>{resource.display_name}<span aria-hidden="true"> ↗</span></Link></td>
+              <td><Link className="resource-link" to={'/inventory/' + encodeURIComponent(resource.id)}><Icon name="details" /> {resource.display_name}</Link></td>
               <td><ResourceKind value={resource.resource_type} /></td>
               <td><ResourceState value={resource.administrative_state} /></td><td className="identifier">{resource.id}</td>
             </tr>)}</tbody>
           </table></div>}
         <div className="pagination"><p>Page <strong>{data.page}</strong> of {totalPages} · {data.total} resources</p>
-          <div><button className="button button-secondary button-small" disabled={data.page <= 1} onClick={() => change('page', String(data.page - 1))}>Previous</button>
-            <button className="button button-secondary button-small" disabled={data.page >= totalPages} onClick={() => change('page', String(data.page + 1))}>Next</button></div>
+          <div><button className="button button-secondary button-small" disabled={data.page <= 1} onClick={() => change('page', String(data.page - 1))}><Icon name="previous" /> Previous</button>
+            <button className="button button-secondary button-small" disabled={data.page >= totalPages} onClick={() => change('page', String(data.page + 1))}><Icon name="next" /> Next</button></div>
         </div>
       </>}
     </section>

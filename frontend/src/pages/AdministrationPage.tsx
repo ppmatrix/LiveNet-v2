@@ -1,3 +1,4 @@
+import { Icon } from '../components/Icon';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router';
 import { useSession } from '../auth/SessionProvider';
@@ -63,9 +64,9 @@ function Operations({canOpenResource}:{canOpenResource:boolean}) {
         <h2 id="admin-services">Services</h2>
         <dl className="admin-services">
           <div><dt>HTTPS {data.environment ?? ''}</dt><dd>{data.https === 'reachable' ? 'Responding' : 'Unconfirmed'}</dd></div>
-          <div><dt><Link to="/discovery">Discovery</Link></dt><dd>{discoveryStates[data.discovery.state]}</dd>
+          <div><dt><Link to="/discovery"><Icon name="discovery" /> Discovery</Link></dt><dd>{discoveryStates[data.discovery.state]}</dd>
             <dd>Mode {data.discovery.mode ?? 'unconfirmed'}</dd></div>
-          <div><dt><Link to="/monitoring">Continuous Monitoring</Link></dt>
+          <div><dt><Link to="/monitoring"><Icon name="monitoring" /> Continuous Monitoring</Link></dt>
             <dd>{worker === 'leader_present' ? 'Active · leader detected' : worker === 'inactive' ? 'Stopped · no leader' : 'Unconfirmed'}</dd>
             {data.monitoring?.network_paused && <dd>Network operations paused</dd>}</div>
         </dl>
@@ -80,7 +81,7 @@ function Operations({canOpenResource}:{canOpenResource:boolean}) {
       </section>
       <section className="surface detail-panel monitoring-status" aria-labelledby="admin-targets">
         <h2 id="admin-targets">Authorized Monitoring targets</h2>
-        <Link className="resource-link" to="/admin#monitoring-scope">View networks and ports in scope</Link>
+        <Link className="resource-link" to="/admin#monitoring-scope"><Icon name="settings" /> View networks and ports in scope</Link>
         {data.monitoring_targets === null ? <p>Could not confirm the list of authorized targets.</p>
           : data.monitoring_targets.length === 0 ? <p>No authorized targets.</p>
           : <ul>{data.monitoring_targets.map(target => <li key={target.check_id}>
@@ -107,7 +108,7 @@ function CheckConfiguration({data, setPage, canOpenResource}:{
       <caption className="sr-only">Check configuration</caption>
       <thead><tr><th>Resource</th><th>TCP target</th><th>Configuration</th><th>Interval</th><th>Timeout</th></tr></thead>
       <tbody>{data.items.map(check => <tr key={check.id}>
-        <td>{canOpenResource ? <Link className="resource-link" to={'/inventory/'+encodeURIComponent(check.resource_id)+'#disponibilidade'}>{check.resource_name}</Link> : check.resource_name}</td>
+        <td>{canOpenResource ? <Link className="resource-link" to={'/inventory/'+encodeURIComponent(check.resource_id)+'#disponibilidade'}><Icon name="details" /> {check.resource_name}</Link> : check.resource_name}</td>
         <td>{check.ipv4}:{check.port}</td><td>{check.enabled ? 'Enabled' : 'Disabled'}</td>
         <td>{check.interval_seconds} s</td><td>{check.timeout_ms} ms</td>
       </tr>)}</tbody>
@@ -115,8 +116,8 @@ function CheckConfiguration({data, setPage, canOpenResource}:{
     <div className="pagination">
       <p>Page {page} · {data.total} checks</p>
       <div>
-        <button className="button button-secondary" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button>
-        <button className="button button-secondary" disabled={page * data.per_page >= data.total} onClick={() => setPage(page + 1)}>Next</button>
+        <button className="button button-secondary" disabled={page <= 1} onClick={() => setPage(page - 1)}><Icon name="previous" /> Previous</button>
+        <button className="button button-secondary" disabled={page * data.per_page >= data.total} onClick={() => setPage(page + 1)}><Icon name="next" /> Next</button>
       </div>
     </div>
   </>;

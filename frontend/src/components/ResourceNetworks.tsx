@@ -1,3 +1,4 @@
+import { Icon } from './Icon';
 import { useCallback, useId, useState } from 'react';
 import { Link } from 'react-router';
 import { ApiError, errorMessage } from '../api/client';
@@ -17,17 +18,17 @@ export function ResourceNetworks({ resourceId, canEdit }: { resourceId: string; 
     {result.status === 'loading' && <Loading label="Loading network links…" />}
     {result.status === 'error' && <p>
       Could not confirm network links. <button type="button" className="button button-secondary"
-        onClick={retry}>Reload</button>
+        onClick={retry}><Icon name="refresh" /> Reload</button>
     </p>}
     {result.status === 'success' && (result.data.length ? <ul className="resource-network-list">
       {result.data.map(network => <li key={network.id}>
-        <Link className="resource-link" to={'/inventory/' + encodeURIComponent(network.id)}>{network.display_name}</Link>
+        <Link className="resource-link" to={'/inventory/' + encodeURIComponent(network.id)}><Icon name="details" /> {network.display_name}</Link>
         {canEdit && network.editable && !dialog && <button type="button" className="button button-secondary"
-          onClick={() => setDialog({ previous: network })}>Change link to {network.display_name}</button>}
+          onClick={() => setDialog({ previous: network })}><Icon name="edit" /> Change link to {network.display_name}</button>}
       </li>)}
     </ul> : <p>No network links recorded.</p>)}
     {canEdit && !dialog && result.status === 'success' &&
-      <button type="button" className="button button-secondary" onClick={() => setDialog({})}>Link to a network</button>}
+      <button type="button" className="button button-secondary" onClick={() => setDialog({})}><Icon name="link" /> Link to a network</button>}
     {canEdit && dialog && <NetworkForm resourceId={resourceId} previous={dialog.previous}
       onCancel={() => setDialog(undefined)} onSaved={() => {setDialog(undefined);retry();}} />}
   </section>;
@@ -77,8 +78,8 @@ function NetworkForm({ resourceId, previous, onCancel, onSaved }: {
     </select>
     {error && <ErrorNotice message={error} />}
     <div className="page-actions">
-      <button type="submit" className="button" disabled={pending || !valid}>Save network link</button>
-      <button type="button" className="button button-secondary" disabled={pending} onClick={onCancel}>Cancel</button>
+      <button type="submit" className="button" disabled={pending || !valid}><Icon name="save" /> Save network link</button>
+      <button type="button" className="button button-secondary" disabled={pending} onClick={onCancel}><Icon name="cancel" /> Cancel</button>
     </div>
   </form>;
 }

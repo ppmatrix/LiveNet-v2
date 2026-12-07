@@ -1,3 +1,4 @@
+import { Icon } from './Icon';
 import { useCallback,useId,useRef,useState } from 'react';
 import { Link } from 'react-router';
 import { useSession } from '../auth/SessionProvider';
@@ -46,8 +47,8 @@ export function ResourceIdentifiersSection({resourceId,archived,resourceRefreshi
   return <section className={inline?undefined:'surface detail-panel attributes-panel'} aria-labelledby={formId+'-title'}>
     {inline?<h4 id={formId+'-title'}>Register IPv4 for the check</h4>:<h2 id={formId+'-title'}>Identifiers</h2>}
     <p>Manually registered IPv4 addresses are recorded without contacting the device.</p>
-    {!inline&&<div className="page-actions"><button type="button" className="button button-secondary" onClick={()=>view('active')} disabled={pending}>Active IPv4 addresses</button>
-      <button type="button" className="button button-secondary" onClick={()=>view('closed')} disabled={pending}>Identifier history</button></div>}
+    {!inline&&<div className="page-actions"><button type="button" className="button button-secondary" onClick={()=>view('active')} disabled={pending}><Icon name="list" /> Active IPv4 addresses</button>
+      <button type="button" className="button button-secondary" onClick={()=>view('closed')} disabled={pending}><Icon name="history" /> Identifier history</button></div>}
     {result.status==='loading'&&<Loading label="Loading identifiers…"/>}
     {result.status==='error'&&<ErrorNotice message={errorMessage(result.error)} retry={retry}/>}
     {!inline&&data&&<>{!data.items.length?<p>{state==='active'?'No active IPv4 addresses.':'No closed associations.'}</p>:<div className="table-scroll"><table><caption>{state==='active'?'Active IPv4 addresses':'Closed associations'}</caption>
@@ -55,26 +56,26 @@ export function ResourceIdentifiersSection({resourceId,archived,resourceRefreshi
       <tbody>{data.items.map(item=><tr key={item.id}><td>{item.normalized_value}{item.identifier_value!==item.normalized_value&&<p>Original: {item.identifier_value}</p>}</td>
         <td>{item.namespace??'No context recorded'}</td><td>{item.source_type==='manual'?'Manual registration':item.source_type}</td>
         <td>{formatDate(item.valid_from)} — {item.valid_until?formatDate(item.valid_until):'Open'}{item.network_admission==='closing'&&<p>Closure pending · New admissions are blocked.</p>}</td>
-        <td>{editor&&item.source_type==='manual'&&item.state==='active'&&<button type="button" className="button button-secondary" disabled={pending||uncertain||resourceRefreshing} onClick={()=>setClosing(item)}>{item.network_admission==='closing'?'Finish closing':'Close'} {item.normalized_value}</button>}</td></tr>)}</tbody>
+        <td>{editor&&item.source_type==='manual'&&item.state==='active'&&<button type="button" className="button button-secondary" disabled={pending||uncertain||resourceRefreshing} onClick={()=>setClosing(item)}><Icon name="cancel" /> {item.network_admission==='closing'?'Finish closing':'Close'} {item.normalized_value}</button>}</td></tr>)}</tbody>
     </table></div>}
     <div className="pagination"><p>Page {data.page} · {data.total} identifiers</p><div>
-      <button type="button" className="button button-secondary" disabled={pending||data.page<=1} onClick={()=>setPage(page-1)}>Previous identifiers</button>
-      <button type="button" className="button button-secondary" disabled={pending||data.page*data.per_page>=data.total} onClick={()=>setPage(page+1)}>Next identifiers</button></div></div></>}
+      <button type="button" className="button button-secondary" disabled={pending||data.page<=1} onClick={()=>setPage(page-1)}><Icon name="previous" /> Previous identifiers</button>
+      <button type="button" className="button button-secondary" disabled={pending||data.page*data.per_page>=data.total} onClick={()=>setPage(page+1)}><Icon name="next" /> Next identifiers</button></div></div></>}
     {error&&<ErrorNotice message={error}/>}
     {uncertain&&<p role="status">The result is uncertain. Review the identifiers before trying again.</p>}
-    {uncertain&&<button type="button" className="button button-secondary" disabled={pending} onClick={()=>void review()}>Check current identifiers</button>}
+    {uncertain&&<button type="button" className="button button-secondary" disabled={pending} onClick={()=>void review()}><Icon name="refresh" /> Check current identifiers</button>}
     {editor&&<form onSubmit={e=>{e.preventDefault();void mutate();}}>
       <label htmlFor={formId+'-ipv4'}>IPv4 address</label><input id={formId+'-ipv4'} value={value} maxLength={64} disabled={pending||uncertain||resourceRefreshing} onChange={e=>{setValue(e.target.value);setConflict(null);}}/>
       <label htmlFor={formId+'-namespace'}>Logical namespace</label><input id={formId+'-namespace'} value={namespace} maxLength={255} disabled={pending||uncertain||resourceRefreshing} onChange={e=>{setNamespace(e.target.value);setConflict(null);}}/>
-      <button className="button" disabled={!data||pending||uncertain||resourceRefreshing||!value||!namespace}>{inline?'Register IPv4':'Add IPv4'}</button>
+      <button className="button" disabled={!data||pending||uncertain||resourceRefreshing||!value||!namespace}><Icon name="add" /> {inline?'Register IPv4':'Add IPv4'}</button>
     </form>}
     {conflict&&editor&&<div role="group" aria-label="Review matches"><p>Matching associations exist. You can confirm that they coexist.</p>
       <p>{conflict.visible_total} authorized matches, {conflict.conflicts.length} shown.</p>
       {conflict.truncated&&<p role="status">Only the first 20 authorized matches are shown. Confirmation covers all matching associations.</p>}
-      <ul>{conflict.conflicts.map(c=><li key={c.identifier_id}><Link to={'/inventory/'+encodeURIComponent(c.resource_id)}>View matching resource</Link></li>)}</ul>
-      <button type="button" className="button" disabled={pending||uncertain||resourceRefreshing||!data} onClick={()=>void mutate(false,conflict)}>I confirm these associations can coexist in this namespace</button></div>}
+      <ul>{conflict.conflicts.map(c=><li key={c.identifier_id}><Link to={'/inventory/'+encodeURIComponent(c.resource_id)}><Icon name="details" /> View matching resource</Link></li>)}</ul>
+      <button type="button" className="button" disabled={pending||uncertain||resourceRefreshing||!data} onClick={()=>void mutate(false,conflict)}><Icon name="confirm" /> I confirm these associations can coexist in this namespace</button></div>}
     {closing&&editor&&<div role="group" aria-label="Confirm closure"><p>Close {closing.normalized_value} in {closing.namespace}? The association will remain in the history.</p>
-      <button type="button" className="button" disabled={pending||uncertain||resourceRefreshing||!data} onClick={()=>void mutate(true)}>Confirm closure</button>
-      <button type="button" className="button button-secondary" disabled={pending} onClick={()=>setClosing(null)}>Cancel closure</button></div>}
+      <button type="button" className="button" disabled={pending||uncertain||resourceRefreshing||!data} onClick={()=>void mutate(true)}><Icon name="confirm" /> Confirm closure</button>
+      <button type="button" className="button button-secondary" disabled={pending} onClick={()=>setClosing(null)}><Icon name="cancel" /> Cancel closure</button></div>}
   </section>;
 }

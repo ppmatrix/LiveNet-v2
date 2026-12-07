@@ -1,3 +1,4 @@
+import { Icon } from '../components/Icon';
 import { ResourceKind } from '../components/ResourceKind';
 import { useCallback, useId, useState } from 'react';
 import { Link, useParams } from 'react-router';
@@ -53,7 +54,7 @@ function ResourceDetailView({resourceId}:{resourceId:string}) {
     retry();
   }
   return <>
-    <Link className="back-link" to="/inventory">← Back to Inventory</Link>
+    <Link className="back-link" to="/inventory"><Icon name="back" /> Back to Inventory</Link>
     <div className="page-heading"><div><p className="eyebrow">RESOURCE DETAILS</p><div className="resource-title">
       <div className="resource-name-row">
         {resource?.has_image && <img className="resource-name-image" src={resourceImageUrl(resource.id)} alt={`Image of ${resource.display_name}`} />}
@@ -65,13 +66,13 @@ function ResourceDetailView({resourceId}:{resourceId:string}) {
       <p className="muted">Identity and administrative information.</p></div>
       {resource && <div className="page-actions"><ResourceState value={resource.administrative_state} />
         {canEdit
-          && <Link className="button" to={'/inventory/' + encodeURIComponent(resource.id) + '/edit'}>Edit</Link>}</div>}</div>
+          && <Link className="button" to={'/inventory/' + encodeURIComponent(resource.id) + '/edit'}><Icon name="edit" /> Edit</Link>}</div>}</div>
     {result.status === 'loading' && <section className="surface"><Loading label="Loading resource…" /></section>}
     {result.status === 'error' && <ErrorNotice message={errorMessage(result.error)}
       retry={result.error instanceof ApiError && [403, 404].includes(result.error.status) ? undefined : retry} />}
     {resource && <div className="detail-grid">
       <section className="surface detail-panel"><h2>General information</h2>
-        {resource.link && <p><a className="resource-link" href={resource.link} target="_blank" rel="noopener noreferrer">Open link</a></p>}
+        {resource.link && <p><a className="resource-link" href={resource.link} target="_blank" rel="noopener noreferrer"><Icon name="external" /> Open link</a></p>}
         <dl>
         <div><dt>Identifier</dt><dd className="identifier">{resource.id}</dd></div>
         <div><dt>Resource type</dt><dd><ResourceKind value={resource.resource_type} /></dd></div>

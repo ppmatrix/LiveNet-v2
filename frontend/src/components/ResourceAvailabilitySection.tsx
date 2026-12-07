@@ -1,3 +1,4 @@
+import { Icon } from './Icon';
 import { useCallback,useEffect,useRef,useState } from 'react';
 import { Link,useLocation } from 'react-router';
 import { useSession } from '../auth/SessionProvider';
@@ -185,7 +186,7 @@ function Availability({resourceId,archived,resourceRefreshing=false,editor,opera
       {data.service.network_paused&&<p>The shared controller has paused network operations.</p>}
       {data.service.observed_at&&<p>Service status observed at {formatDate(data.service.observed_at)}.</p>}
       {result.status!=='success'&&<p>Showing the last reading. Current service status is unconfirmed.</p>}
-      <button type="button" className="button button-secondary" disabled={pending||result.status==='loading'} onClick={retry}>Refresh availability</button>
+      <button type="button" className="button button-secondary" disabled={pending||result.status==='loading'} onClick={retry}><Icon name="refresh" /> Refresh availability</button>
     </div>}
     {data&&<>{!data.items.length?<p><AvailabilityIndicator status={result.status === 'success' ? noChecks : availabilityUnconfirmed} /></p>:data.items.map(c=><article key={c.id} aria-label={'Check '+c.ipv4+':'+c.port}>
       <h3>{c.ipv4}:{c.port} · {c.namespace}</h3>
@@ -197,19 +198,19 @@ function Availability({resourceId,archived,resourceRefreshing=false,editor,opera
       <p>Confirmed status: {c.confirmed_state.toUpperCase()} · Effective status: {c.operational_condition==='disabled'?'Disabled':c.operational_condition.startsWith('blocked_')?'Blocked':c.freshness==='stale'?'STALE':c.freshness==='clock_uncertain'?'Unknown (clock unconfirmed)':c.confirmed_state.toUpperCase()}</p>
       <p>Freshness: {freshnessLabels[c.freshness]} · Last check: {formatDate(typeof c.last_result?.completed_at==='string'?c.last_result.completed_at:null)} · Last valid observation: {formatDate(c.last_observation_at)} · Last result reason: {cause[String(c.last_result?.technical_code)]??'No observation'}</p>
       <div className="page-actions">
-        <button type="button" className="button button-secondary" onClick={()=>setHistory(c)}>History {c.ipv4}:{c.port}</button>
-        {editor&&!archived&&!c.enabled&&<button type="button" className="button button-secondary" disabled={locked} onClick={()=>edit(c)}>Edit {c.ipv4}:{c.port}</button>}
-        {operator&&!archived&&<button type="button" className="button" disabled={locked} onClick={()=>void mutate(c.enabled?'disable':'enable',c)}>{c.enabled?'Disable':'Enable'} {c.ipv4}:{c.port}</button>}
+        <button type="button" className="button button-secondary" onClick={()=>setHistory(c)}><Icon name="history" /> History {c.ipv4}:{c.port}</button>
+        {editor&&!archived&&!c.enabled&&<button type="button" className="button button-secondary" disabled={locked} onClick={()=>edit(c)}><Icon name="edit" /> Edit {c.ipv4}:{c.port}</button>}
+        {operator&&!archived&&<button type="button" className="button" disabled={locked} onClick={()=>void mutate(c.enabled?'disable':'enable',c)}><Icon name={c.enabled ? 'stop' : 'play'} /> {c.enabled?'Disable':'Enable'} {c.ipv4}:{c.port}</button>}
       </div>
-    </article>)}<div className="pagination"><p>Page {data.page} · {data.total} checks</p><button type="button" disabled={pending||page<=1} onClick={()=>setPage(page-1)}>Previous checks</button><button type="button" disabled={pending||page*data.per_page>=data.total} onClick={()=>setPage(page+1)}>Next checks</button></div></>}
+    </article>)}<div className="pagination"><p>Page {data.page} · {data.total} checks</p><button type="button" disabled={pending||page<=1} onClick={()=>setPage(page-1)}><Icon name="previous" /> Previous checks</button><button type="button" disabled={pending||page*data.per_page>=data.total} onClick={()=>setPage(page+1)}><Icon name="next" /> Next checks</button></div></>}
     {notice&&<p role="status">{notice}</p>}
     {error&&<ErrorNotice message={error}/>}
-    {uncertain&&<><p role="status">Review the current status before trying again.</p><button type="button" disabled={pending} onClick={()=>void review()}>Check current availability</button></>}
+    {uncertain&&<><p role="status">Review the current status before trying again.</p><button type="button" disabled={pending} onClick={()=>void review()}><Icon name="refresh" /> Check current availability</button></>}
     {editor&&!archived&&!denied&&!formOpen&&
-      <button type="button" className="button" disabled={locked} onClick={()=>setFormOpen(true)}>Add TCP check</button>}
+      <button type="button" className="button" disabled={locked} onClick={()=>setFormOpen(true)}><Icon name="add" /> Add TCP check</button>}
     {operator&&!editor&&!archived&&!denied&&!formOpen&&
       <button type="button" className="button button-secondary" disabled={locked}
-        onClick={()=>setFormOpen(true)}>Authorize a TCP target</button>}
+        onClick={()=>setFormOpen(true)}><Icon name="authorize" /> Authorize a TCP target</button>}
     {formOpen&&!archived&&!denied&&<div role="group" aria-labelledby="check-form-title">
       <h3 id="check-form-title">{!editor?'Authorize TCP target':editing?'Edit disabled check':'New TCP check'}</h3>
       {addresses.result.status==='loading'&&<Loading label="Loading active IPv4 addresses…"/>}
@@ -239,9 +240,9 @@ function Availability({resourceId,archived,resourceRefreshing=false,editor,opera
         {targetState==='authorized'&&<p role="status">Target authorized.</p>}
         {targetState==='authorization_required'&&operator&&(editing||!editor)&&
           <button type="button" className="button button-secondary" disabled={locked}
-            onClick={()=>void authorize()}>Authorize {chosen.normalized_value}:{port}</button>}
+            onClick={()=>void authorize()}><Icon name="authorize" /> Authorize {chosen.normalized_value}:{port}</button>}
         {admin&&<Link className="resource-link" to={'/admin?namespace='+encodeURIComponent(chosen.namespace??'')+'#monitoring-scope'}>
-          Monitoring scope by network and port
+          <Icon name="settings" /> Monitoring scope by network and port
         </Link>}
       </div>}
       {editor&&<details>
@@ -257,13 +258,13 @@ function Availability({resourceId,archived,resourceRefreshing=false,editor,opera
       </details>}
       <div className="page-actions">
         {editor&&<button type="button" className="button button-secondary" disabled={!canSave}
-          onClick={()=>void mutate(editing?'patch':'add')}>{editing?'Save configuration':'Save as disabled'}</button>}
+          onClick={()=>void mutate(editing?'patch':'add')}><Icon name="save" /> {editing?'Save configuration':'Save as disabled'}</button>}
         {editor && operator && !editing && (targetState === 'port_authorization_required'
           ? <button type="button" className="button" disabled={!canAuthorizePort}
-              onClick={() => void mutate('add', null, true, true)}>Authorize and enable</button>
+              onClick={() => void mutate('add', null, true, true)}><Icon name="authorize" /> Authorize and enable</button>
           : <button type="button" className="button" disabled={!canActivate}
-              onClick={() => void mutate('add', null, true)}>Add and enable</button>)}
-        <button type="button" className="button button-secondary" disabled={pending} onClick={closeForm}>Cancel</button>
+              onClick={() => void mutate('add', null, true)}><Icon name="add" /> Add and enable</button>)}
+        <button type="button" className="button button-secondary" disabled={pending} onClick={closeForm}><Icon name="cancel" /> Cancel</button>
       </div>
     </div>}
     {history&&!denied&&<History key={history.id} resourceId={resourceId} check={history}/>}
@@ -274,9 +275,9 @@ function History({resourceId,check}:{resourceId:string;check:Check}){
   const [kind,setKind]=useState<'results'|'transitions'>('results');const [page,setPage]=useState(1);
   const load=useCallback((signal:AbortSignal)=>getHistory(resourceId,check.id,kind,page,signal),[resourceId,check.id,kind,page]);const {result,retry}=useRemote(load);
   return <section aria-label="Availability history"><h3>History {check.ipv4}:{check.port}</h3><p>Previous configurations are listed by revision.</p>
-    <button type="button" onClick={()=>{setKind('results');setPage(1);}}>Technical results</button><button type="button" onClick={()=>{setKind('transitions');setPage(1);}}>Transitions</button>
+    <button type="button" onClick={()=>{setKind('results');setPage(1);}}><Icon name="list" /> Technical results</button><button type="button" onClick={()=>{setKind('transitions');setPage(1);}}><Icon name="monitoring" /> Transitions</button>
     {result.status==='loading'&&<Loading/>}{result.status==='error'&&<ErrorNotice message={errorMessage(result.error)} retry={retry}/>}
     {result.status==='success'&&<><ul>{result.data.items.map(row=><li key={String(row.id)}>{formatDate(String(row.completed_at??row.occurred_at))} · Revision {String(row.revision??'—')} · {String(row.ipv4??'')}:{String(row.port??'')} · {kind==='results'?(cause[String(row.technical_code)]??'Unclassified error'):String(row.before_state).toUpperCase()+' → '+String(row.after_state).toUpperCase()}</li>)}</ul>
-    {!result.data.items.length&&<p>No history entries.</p>}<p>Page {page} · {result.data.total} entries</p><button type="button" disabled={page<=1} onClick={()=>setPage(page-1)}>Previous history entries</button><button type="button" disabled={page*result.data.per_page>=result.data.total} onClick={()=>setPage(page+1)}>Next history entries</button></>}
+    {!result.data.items.length&&<p>No history entries.</p>}<p>Page {page} · {result.data.total} entries</p><button type="button" disabled={page<=1} onClick={()=>setPage(page-1)}><Icon name="previous" /> Previous history entries</button><button type="button" disabled={page*result.data.per_page>=result.data.total} onClick={()=>setPage(page+1)}><Icon name="next" /> Next history entries</button></>}
   </section>;
 }

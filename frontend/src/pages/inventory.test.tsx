@@ -68,7 +68,7 @@ describe('inventário e detalhe', () => {
     await screen.findByRole('heading', { name: resource.display_name });
     expect(screen.getByText(resource.description!)).toBeInTheDocument();
     expect(screen.getByText('No additional attributes.')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '← Back to Inventory' })).toHaveAttribute('href', '/inventory');
+    expect(screen.getByRole('link', { name: 'Back to Inventory' })).toHaveAttribute('href', '/inventory');
   });
 
   it('pagina com page/per_page e respeita a página devolvida', async () => {

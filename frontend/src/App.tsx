@@ -1,3 +1,4 @@
+import { Icon } from './components/Icon';
 import { Link, Navigate, Route, Routes } from 'react-router';
 import { DiscoveryPage,DiscoveryJobPage,DiscoveryCandidatePage } from './pages/DiscoveryPage';
 import { RequireSession } from './auth/RequireSession';
@@ -30,7 +31,7 @@ export function App() {
         <Route path="/inventory/new" element={<ResourceCreatePage />} />
         <Route path="/inventory/:resourceId/edit" element={<ResourceEditPage />} />
         <Route path="/inventory/:resourceId" element={<ResourceDetailPage />} />
-        <Route path="*" element={<><h1>Page not found</h1><p>This address is unavailable.</p><Link to="/inventory">Back to Inventory</Link></>} />
+        <Route path="*" element={<><h1>Page not found</h1><p>This address is unavailable.</p><Link to="/inventory"><Icon name="back" /> Back to Inventory</Link></>} />
       </Route>
     </Route>
   </Routes>;

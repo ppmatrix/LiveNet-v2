@@ -1,3 +1,4 @@
+import { Icon } from '../components/Icon';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router';
@@ -135,20 +136,20 @@ export function ResourceForm({ resource, candidateSave, onPendingChange }: { res
                   setImageError(file.size > 768 * 1024 ? 'Choose an image no larger than 768 KiB.' : null);
                 }} />
               <button className="button button-secondary" type="button" aria-describedby="resource-image-help"
-                onClick={() => imageInput.current?.click()}>{imageUrl ? 'Replace image' : 'Choose image'}</button>
+                onClick={() => imageInput.current?.click()}><Icon name="image" /> {imageUrl ? 'Replace image' : 'Choose image'}</button>
               <p className={imageError ? 'field-error' : 'context-note'} id="resource-image-help" role={imageError ? 'alert' : undefined}>
                 {imageError ?? 'JPEG, PNG or WebP, up to 768 KiB and 4096 pixels per side.'}</p>
               {(image || (image === undefined && resource.has_image)) && <button className="button button-secondary" type="button" onClick={() => {
                 if (imageInput.current) imageInput.current.value = '';
                 setImage(image ? undefined : null);
                 setImageError(null);
-              }}>{image ? 'Discard new image' : 'Remove image'}</button>}
-              {image === null && <button className="button button-secondary" type="button" onClick={() => setImage(undefined)}>Undo image removal</button>}
+              }}><Icon name="remove" /> {image ? 'Discard new image' : 'Remove image'}</button>}
+              {image === null && <button className="button button-secondary" type="button" onClick={() => setImage(undefined)}><Icon name="undo" /> Undo image removal</button>}
             </div>
           </>}
         </fieldset>
-        <div className="page-actions"><button className="button" type="submit" disabled={pending || blocked}>{pending ? 'Saving…' : 'Save resource'}</button>
-          <button className="button button-secondary" type="button" disabled={pending} onClick={() => navigate(cancelTo)}>Cancel</button></div>
+        <div className="page-actions"><button className="button" type="submit" disabled={pending || blocked}><Icon name="save" /> {pending ? 'Saving…' : 'Save resource'}</button>
+          <button className="button button-secondary" type="button" disabled={pending} onClick={() => navigate(cancelTo)}><Icon name="cancel" /> Cancel</button></div>
       </form>
     </section>
   </>;

@@ -1,3 +1,5 @@
+import { Icon } from '../components/Icon';
+import { Brand } from '../components/Brand';
 import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Navigate, useLocation } from 'react-router';
@@ -26,7 +28,7 @@ export function LoginPage() {
   }
   return <main className="login-shell">
     <section className="login-intro" aria-label="LiveNet">
-      <div className="brand"><span className="brand-mark" aria-hidden="true">L</span>LiveNet<span className="version">v2</span></div>
+      <Brand />
       <div><p className="eyebrow">INFRASTRUCTURE MANAGEMENT</p><h1>Get to know your<br />infrastructure.</h1>
         <p className="intro-copy">Browse and organize your homelab resources.</p></div>
       <p className="intro-footer">Inventory · Identity · Context</p>
@@ -44,7 +46,7 @@ export function LoginPage() {
             <input id="password" name="password" type="password" autoComplete="current-password" required maxLength={1024}
               value={password} onChange={event => setPassword(event.target.value)} disabled={pending} />
             <button className="button" type="submit" disabled={pending || !identifier.trim() || !password}>
-              {pending ? 'Signing in…' : 'Sign in'}</button>
+              <Icon name="login" /> {pending ? 'Signing in…' : 'Sign in'}</button>
           </form>
         </>}
         <p className="login-note">Your account permissions determine what you can access.</p>
